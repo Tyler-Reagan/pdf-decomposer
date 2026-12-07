@@ -28,6 +28,12 @@ interface PdfStore {
   // Loaded PDF
   loadedPdf: LoadedPdf | null;
   setLoadedPdf: (pdf: LoadedPdf) => void;
+  // After Save As: the document now lives at `filePath` (a real file).
+  setLoadedPdfPath: (
+    filePath: string,
+    fileName: string,
+    fileSizeBytes?: number,
+  ) => void;
 
   // Pending page edits (rotate/delete), see #5
   pages: PageState[];
@@ -142,6 +148,17 @@ export const usePdfStore = create<PdfStore>()(
         s.selectedPageIndices = new Set();
         s.outputFiles = [];
         s.saveDirectory = "";
+      }),
+
+    setLoadedPdfPath: (filePath, fileName, fileSizeBytes) =>
+      set((s) => {
+        if (!s.loadedPdf) return;
+        s.loadedPdf.filePath = filePath;
+        s.loadedPdf.fileName = fileName;
+        s.loadedPdf.isTemporaryCopy = false;
+        if (typeof fileSizeBytes === "number") {
+          s.loadedPdf.fileSizeBytes = fileSizeBytes;
+        }
       }),
 
     rotatePage: (pageId, direction) =>

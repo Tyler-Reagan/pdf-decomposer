@@ -9,6 +9,7 @@ interface PageEditToolbarProps {
   dirty: boolean;
   saving: boolean;
   savedFlash: boolean;
+  saveAs: boolean; // temp copy: saving opens a Save As dialog
   onRotateSelection: (direction: "cw" | "ccw") => void;
   onDeleteSelection: () => void;
   onUndo: () => void;
@@ -24,6 +25,7 @@ export function PageEditToolbar({
   dirty,
   saving,
   savedFlash,
+  saveAs,
   onRotateSelection,
   onDeleteSelection,
   onUndo,
@@ -33,7 +35,7 @@ export function PageEditToolbar({
   return (
     <div className="px-2.5 py-1.5 border-b border-bdr flex-shrink-0 flex items-center gap-1 bg-surf-3/40">
       <button
-        disabled={!hasSelection}
+        disabled={saving || !hasSelection}
         onClick={() => onRotateSelection("ccw")}
         title="Rotate selection left"
         className="w-7 h-7 rounded-md hover:bg-ctrl disabled:opacity-30 flex items-center justify-center text-ink-2 cursor-pointer disabled:cursor-not-allowed"
@@ -41,7 +43,7 @@ export function PageEditToolbar({
         <RotateCcw size={13} strokeWidth={2} />
       </button>
       <button
-        disabled={!hasSelection}
+        disabled={saving || !hasSelection}
         onClick={() => onRotateSelection("cw")}
         title="Rotate selection right"
         className="w-7 h-7 rounded-md hover:bg-ctrl disabled:opacity-30 flex items-center justify-center text-ink-2 cursor-pointer disabled:cursor-not-allowed"
@@ -49,7 +51,7 @@ export function PageEditToolbar({
         <RotateCw size={13} strokeWidth={2} />
       </button>
       <button
-        disabled={!hasSelection || !canDeleteSelection}
+        disabled={saving || !hasSelection || !canDeleteSelection}
         onClick={onDeleteSelection}
         title="Delete selection"
         className="w-7 h-7 rounded-md hover:bg-ctrl disabled:opacity-30 flex items-center justify-center text-red-500 cursor-pointer disabled:cursor-not-allowed"
@@ -61,14 +63,14 @@ export function PageEditToolbar({
 
       <button
         onClick={onUndo}
-        disabled={!canUndo}
+        disabled={saving || !canUndo}
         className="text-ink-3 hover:text-ink-1 disabled:opacity-30 text-[11px] px-2 cursor-pointer disabled:cursor-not-allowed"
       >
         Undo
       </button>
       <button
         onClick={onRedo}
-        disabled={!canRedo}
+        disabled={saving || !canRedo}
         className="text-ink-3 hover:text-ink-1 disabled:opacity-30 text-[11px] px-2 cursor-pointer disabled:cursor-not-allowed"
       >
         Redo
@@ -81,7 +83,13 @@ export function PageEditToolbar({
         onClick={onSaveClick}
       >
         <Save size={12} strokeWidth={2} />
-        {saving ? "Saving…" : savedFlash ? "Saved" : "Save"}
+        {saving
+          ? "Saving…"
+          : savedFlash
+            ? "Saved"
+            : saveAs
+              ? "Save As…"
+              : "Save"}
       </Button>
     </div>
   );

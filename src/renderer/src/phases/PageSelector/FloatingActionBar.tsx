@@ -6,9 +6,15 @@ import { X, Plus, Trash2 } from "lucide-react";
 
 interface FloatingActionBarProps {
   visible: boolean;
+  // True while a save is in flight: edits must not slip in and be marked
+  // saved by a commit that already captured the old page list.
+  disabled?: boolean;
 }
 
-export function FloatingActionBar({ visible }: FloatingActionBarProps) {
+export function FloatingActionBar({
+  visible,
+  disabled = false,
+}: FloatingActionBarProps) {
   const {
     selectedPageIndices,
     groups,
@@ -112,6 +118,7 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
   useEffect(() => {
     if (!visible) return;
     const handler = (e: KeyboardEvent): void => {
+      if (disabled) return;
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement
@@ -145,6 +152,7 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
     return () => window.removeEventListener("keydown", handler);
   }, [
     visible,
+    disabled,
     renamingGroupId,
     commonGroup,
     handleCreateGroup,
@@ -202,7 +210,8 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
                 </span>
                 <button
                   onClick={confirmRename}
-                  className="text-acc hover:text-acc-hi text-[11px] font-medium transition-colors"
+                  disabled={disabled}
+                  className="text-acc hover:text-acc-hi disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-medium transition-colors"
                 >
                   Save
                 </button>
@@ -231,7 +240,8 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
                     <button
                       key={group.id}
                       onClick={() => handleAssignToGroup(group.id)}
-                      className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-ctrl transition-colors text-left w-full group/row"
+                      disabled={disabled}
+                      className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-ctrl disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-left w-full group/row"
                     >
                       <span
                         className="w-2.5 h-2.5 rounded-full flex-shrink-0"
@@ -253,8 +263,9 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
               >
                 <button
                   onClick={handleCreateGroup}
+                  disabled={disabled}
                   title="Create new output file (↵)"
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-acc/15 hover:bg-acc/25 border border-acc/25 hover:border-acc/45 transition-colors text-[11px] font-medium text-acc flex-1"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-acc/15 hover:bg-acc/25 border border-acc/25 hover:border-acc/45 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-[11px] font-medium text-acc flex-1"
                 >
                   <Plus size={10} strokeWidth={2.5} />
                   New Output File
@@ -262,8 +273,9 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
                 {hasAssignedPages && (
                   <button
                     onClick={handleRemoveFromGroups}
+                    disabled={disabled}
                     title="Remove from output file (⌫)"
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-ctrl transition-colors text-[11px] font-medium text-ink-3 hover:text-ink-2 flex-shrink-0"
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-ctrl disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-[11px] font-medium text-ink-3 hover:text-ink-2 flex-shrink-0"
                   >
                     <Trash2 size={10} strokeWidth={2} />
                     Remove

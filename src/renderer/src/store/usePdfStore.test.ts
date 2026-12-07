@@ -16,6 +16,7 @@ describe("usePdfStore pending page edits", () => {
       fileName: "a.pdf",
       totalPages: 3,
       fileSizeBytes: 100,
+      isTemporaryCopy: false,
     });
 
     const { pages } = usePdfStore.getState();
@@ -32,6 +33,7 @@ describe("usePdfStore pending page edits", () => {
       fileName: "a.pdf",
       totalPages: 3,
       fileSizeBytes: 100,
+      isTemporaryCopy: false,
     });
   }
 
@@ -74,6 +76,7 @@ describe("usePdfStore pending page edits", () => {
       fileName: "a.pdf",
       totalPages: 1,
       fileSizeBytes: 100,
+      isTemporaryCopy: false,
     });
     usePdfStore.getState().deletePage("page-0");
     expect(usePdfStore.getState().pages).toHaveLength(1);

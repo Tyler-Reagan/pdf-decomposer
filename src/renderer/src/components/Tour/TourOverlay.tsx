@@ -5,6 +5,7 @@ import { useShallow } from "zustand/shallow";
 import { useTour } from "./useTour";
 import { usePdfStore } from "../../store/usePdfStore";
 import type { TourPlacement } from "./tourSteps";
+import { ipcErrorMessage } from "../../lib/ipcError";
 
 const TOOLTIP_W = 296;
 const TOOLTIP_OFFSET = 14;
@@ -165,10 +166,11 @@ export function TourOverlay() {
         fileName: "demo.pdf",
         totalPages: info.pageCount,
         fileSizeBytes: info.fileSizeBytes,
+        isTemporaryCopy: false,
       });
       setPhase("selecting");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load demo PDF");
+      setError(ipcErrorMessage(err, "Failed to load demo PDF"));
     } finally {
       setLoadingDemo(false);
     }

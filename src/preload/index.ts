@@ -6,6 +6,7 @@ import type {
   SavePdfParams,
   SavePdfResult,
   OpenedFile,
+  OutputTarget,
 } from "../shared/types";
 
 const api = {
@@ -38,6 +39,9 @@ const api = {
 
   chooseSaveDirectory: (defaultPath?: string): Promise<string | null> =>
     ipcRenderer.invoke("choose-save-directory", defaultPath),
+
+  checkOutputConflicts: (targets: OutputTarget[]): Promise<string[]> =>
+    ipcRenderer.invoke("check-output-conflicts", targets),
 
   splitPdf: (params: SplitPdfParams): Promise<SplitPdfResult> =>
     ipcRenderer.invoke("split-pdf", params),

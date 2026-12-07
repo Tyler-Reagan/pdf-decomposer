@@ -6,6 +6,7 @@ import type {
   SavePdfResult,
   PdfInfo,
   OpenedFile,
+  OutputTarget,
 } from "../shared/types";
 
 export interface ElectronAppAPI {
@@ -15,6 +16,8 @@ export interface ElectronAppAPI {
   readPdfFile(filePath: string): Promise<Uint8Array>;
   openDroppedFile(file: File): Promise<OpenedFile>;
   chooseSaveDirectory(defaultPath?: string): Promise<string | null>;
+  // Paths among `targets` that already exist on disk.
+  checkOutputConflicts(targets: OutputTarget[]): Promise<string[]>;
   splitPdf(params: SplitPdfParams): Promise<SplitPdfResult>;
   savePdf(params: SavePdfParams): Promise<SavePdfResult>;
   openPath(pathToOpen: string): Promise<void>;

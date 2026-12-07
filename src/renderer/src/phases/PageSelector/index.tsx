@@ -12,6 +12,7 @@ import { Button } from "../../components/Button";
 import { PdfPreview } from "../../components/PdfPreview";
 import { useSplitPaneResize } from "../../lib/useSplitPaneResize";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ipcErrorMessage } from "../../lib/ipcError";
 import type { SavePdfParams } from "../../../../shared/types";
 
 const NODE_GRID_FLEX_DEFAULT = 0.35;
@@ -30,6 +31,7 @@ export function PageSelector() {
     undo,
     redo,
     commitSave,
+    setLoadedPdfPath,
     selectedPageIndices,
     setSelectedPageIndices,
     clearSelection,
@@ -46,6 +48,7 @@ export function PageSelector() {
       undo: s.undo,
       redo: s.redo,
       commitSave: s.commitSave,
+      setLoadedPdfPath: s.setLoadedPdfPath,
       selectedPageIndices: s.selectedPageIndices,
       setSelectedPageIndices: s.setSelectedPageIndices,
       clearSelection: s.clearSelection,
@@ -325,32 +328,72 @@ export function PageSelector() {
 
   const canDeleteSelection = pages.length - selectedPageIndices.size >= 1;
 
+  const savedFlashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (savedFlashTimer.current) clearTimeout(savedFlashTimer.current);
+    },
+    [],
+  );
+
   const runSave = useCallback(async () => {
     if (!loadedPdf) return;
     setSaving(true);
     setSaveError(null);
-    const params: SavePdfParams = {
-      sourcePath: loadedPdf.filePath,
-      pages: pages.map((p) => ({
-        originalIndex: p.originalIndex,
-        rotationDelta: p.rotation,
-      })),
-    };
-    const result = await window.electronAPI.savePdf(params);
-    setSaving(false);
-    if (result.success) {
+    // immer replaces `pages` on every edit, so this identity is a cheap way to
+    // notice a change that slipped in while the save was awaiting disk I/O.
+    const pagesAtCapture = pages;
+    try {
+      const params: SavePdfParams = {
+        sourcePath: loadedPdf.filePath,
+        pages: pages.map((p) => ({
+          originalIndex: p.originalIndex,
+          rotationDelta: p.rotation,
+        })),
+      };
+      const result = await window.electronAPI.savePdf(params);
+      if (result.canceled) return;
+      if (!result.success) {
+        setSaveError(result.error ?? "Failed to save the PDF.");
+        return;
+      }
+      if (usePdfStore.getState().pages !== pagesAtCapture) {
+        setSaveError(
+          "The PDF changed while it was saving. Save again to keep your latest edits.",
+        );
+        return;
+      }
+      // Save As (temp copy) wrote somewhere new: from now on that file is
+      // the document, and later saves go to it in place.
+      if (result.savedPath && result.savedPath !== loadedPdf.filePath) {
+        setLoadedPdfPath(
+          result.savedPath,
+          result.savedPath.replace(/\\/g, "/").split("/").pop() ??
+            result.savedPath,
+          result.savedSizeBytes,
+        );
+      }
       commitSave();
       setSavedFlash(true);
-      setTimeout(() => setSavedFlash(false), 1600);
-    } else {
-      setSaveError(result.error ?? "Failed to save the PDF.");
+      if (savedFlashTimer.current) clearTimeout(savedFlashTimer.current);
+      savedFlashTimer.current = setTimeout(() => setSavedFlash(false), 1600);
+    } catch (err) {
+      setSaveError(ipcErrorMessage(err, "Failed to save the PDF."));
+    } finally {
+      setSaving(false);
     }
-  }, [loadedPdf, pages, commitSave]);
+  }, [loadedPdf, pages, commitSave, setLoadedPdfPath]);
 
+  const isTemporaryCopy = loadedPdf?.isTemporaryCopy ?? false;
+
+  // In-place saves overwrite the user's file, so confirm first. A temp copy
+  // goes through the native Save As dialog instead, which is its own
+  // confirmation and never touches the original.
   const handleSaveClick = useCallback(() => {
     setShowSaveGate(false);
-    setConfirmSaveOpen(true);
-  }, []);
+    if (isTemporaryCopy) void runSave();
+    else setConfirmSaveOpen(true);
+  }, [isTemporaryCopy, runSave]);
 
   const handleConfirmSave = useCallback(() => {
     setConfirmSaveOpen(false);
@@ -554,6 +597,7 @@ export function PageSelector() {
             dirty={dirty}
             saving={saving}
             savedFlash={savedFlash}
+            saveAs={isTemporaryCopy}
             onRotateSelection={rotateSelection}
             onDeleteSelection={deleteSelection}
             onUndo={undo}
@@ -584,13 +628,14 @@ export function PageSelector() {
                   isFocused={position === webviewPage}
                   onMouseDown={handleMouseDown}
                   onMouseEnter={handleMouseEnter}
-                  onContextMenu={(e, pos) =>
+                  onContextMenu={(e, pos) => {
+                    if (saving) return;
                     setContextMenu({
                       pageId: pages[pos].pageId,
                       x: e.clientX,
                       y: e.clientY,
-                    })
-                  }
+                    });
+                  }}
                   nodeRef={getNodeRef(position)}
                 />
               ))}
@@ -611,6 +656,7 @@ export function PageSelector() {
 
           <FloatingActionBar
             visible={selectedPageIndices.size > 0 && !isLassoing}
+            disabled={saving}
           />
 
           {contextMenu && (
@@ -618,10 +664,12 @@ export function PageSelector() {
               x={contextMenu.x}
               y={contextMenu.y}
               canDelete={pages.length > 1}
-              onRotate={(direction) =>
-                rotatePage(contextMenu.pageId, direction)
-              }
-              onDelete={() => deletePage(contextMenu.pageId)}
+              onRotate={(direction) => {
+                if (!saving) rotatePage(contextMenu.pageId, direction);
+              }}
+              onDelete={() => {
+                if (!saving) deletePage(contextMenu.pageId);
+              }}
               onClose={() => setContextMenu(null)}
             />
           )}

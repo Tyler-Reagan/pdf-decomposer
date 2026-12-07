@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { Zap, Layers, Scissors } from "lucide-react";
 import { useShallow } from "zustand/shallow";
 import { usePdfStore } from "../../store/usePdfStore";
+import { ipcErrorMessage } from "../../lib/ipcError";
 
 export function DropZone() {
   const { setLoadedPdf, setPhase, setError, setTourActive } = usePdfStore(
@@ -17,22 +18,23 @@ export function DropZone() {
   const [isLoading, setIsLoading] = useState(false);
 
   const loadPdf = useCallback(
-    async (filePath: string) => {
+    async (filePath: string, isTemporaryCopy: boolean, fileName?: string) => {
       setIsLoading(true);
       try {
         const info = await window.electronAPI.getPdfInfo(filePath);
-        const fileName =
-          filePath.replace(/\\/g, "/").split("/").pop() ?? filePath;
-
         setLoadedPdf({
           filePath,
-          fileName,
+          fileName:
+            fileName ??
+            filePath.replace(/\\/g, "/").split("/").pop() ??
+            filePath,
           totalPages: info.pageCount,
           fileSizeBytes: info.fileSizeBytes,
+          isTemporaryCopy,
         });
         setPhase("selecting");
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load PDF");
+        setError(ipcErrorMessage(err, "Failed to load PDF"));
       } finally {
         setIsLoading(false);
       }
@@ -42,7 +44,7 @@ export function DropZone() {
 
   const handleFileSelect = useCallback(async () => {
     const filePath = await window.electronAPI.openPdfDialog();
-    if (filePath) await loadPdf(filePath);
+    if (filePath) await loadPdf(filePath, false);
   }, [loadPdf]);
 
   const handleDrop = useCallback(
@@ -57,12 +59,12 @@ export function DropZone() {
       }
       setIsLoading(true);
       try {
+        // Main decides whether this is the user's real file (edit in place)
+        // or a throwaway one (private copy; Save becomes Save As).
         const opened = await window.electronAPI.openDroppedFile(file);
-        await loadPdf(opened.filePath);
+        await loadPdf(opened.filePath, opened.temporary, opened.fileName);
       } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Failed to read dropped file",
-        );
+        setError(ipcErrorMessage(err, "Failed to read dropped file"));
         setIsLoading(false);
       }
     },

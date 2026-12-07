@@ -131,13 +131,23 @@ export function Complete() {
 }
 
 export function ErrorScreen() {
-  const { errorMessage, reset, setPhase, loadedPdf, groups } = usePdfStore(
+  const {
+    errorMessage,
+    reset,
+    setPhase,
+    loadedPdf,
+    groups,
+    outputFilePaths,
+    processingTotal,
+  } = usePdfStore(
     useShallow((s) => ({
       errorMessage: s.errorMessage,
       reset: s.reset,
       setPhase: s.setPhase,
       loadedPdf: s.loadedPdf,
       groups: s.groups,
+      outputFilePaths: s.outputFilePaths,
+      processingTotal: s.processingTotal,
     })),
   );
 
@@ -170,6 +180,27 @@ export function ErrorScreen() {
         <p className="text-ink-2 mb-8 text-sm font-mono bg-surf-1 rounded-lg px-4 py-3 text-left break-all select-text cursor-text">
           {errorMessage}
         </p>
+        {outputFilePaths.length > 0 && (
+          <div className="mb-8 text-left">
+            <p className="text-ink-2 text-sm mb-2">
+              {outputFilePaths.length} of{" "}
+              {Math.max(processingTotal, outputFilePaths.length)} file
+              {processingTotal === 1 ? " was" : "s were"} written before the
+              error:
+            </p>
+            <ul className="space-y-1">
+              {outputFilePaths.map((fp) => (
+                <li
+                  key={fp}
+                  className="text-ink-3 text-xs font-mono truncate"
+                  title={fp}
+                >
+                  {fp.replace(/\\/g, "/").split("/").pop() ?? fp}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="flex items-center justify-center gap-4">
           <Button variant="secondary" onClick={reset}>
             Start Over

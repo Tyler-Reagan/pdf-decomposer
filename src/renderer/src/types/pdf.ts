@@ -23,6 +23,9 @@ export interface LoadedPdf {
   fileName: string;
   totalPages: number;
   fileSizeBytes: number;
+  // A private temp copy of a file dropped from a browser/email: Save becomes
+  // Save As so edits never land in a temp dir.
+  isTemporaryCopy: boolean;
 }
 
 export interface MetaGroup {
