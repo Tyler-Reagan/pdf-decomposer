@@ -18,20 +18,18 @@ export function FloatingActionBar({
   const {
     selectedPageIndices,
     groups,
-    addGroup,
+    createGroupFromPages,
     assignPagesToGroup,
-    unassignPages,
-    removeGroup,
+    removePagesFromGroups,
     updateGroup,
     clearSelection,
   } = usePdfStore(
     useShallow((s) => ({
       selectedPageIndices: s.selectedPageIndices,
       groups: s.groups,
-      addGroup: s.addGroup,
+      createGroupFromPages: s.createGroupFromPages,
       assignPagesToGroup: s.assignPagesToGroup,
-      unassignPages: s.unassignPages,
-      removeGroup: s.removeGroup,
+      removePagesFromGroups: s.removePagesFromGroups,
       updateGroup: s.updateGroup,
       clearSelection: s.clearSelection,
     })),
@@ -73,10 +71,9 @@ export function FloatingActionBar({
   }, []);
 
   const handleCreateGroup = useCallback(() => {
-    const group = addGroup();
-    assignPagesToGroup(group.id, selected);
+    const group = createGroupFromPages(selected);
     startRename(group.id, group.name);
-  }, [addGroup, assignPagesToGroup, selected, startRename]);
+  }, [createGroupFromPages, selected, startRename]);
 
   const handleAssignToGroup = useCallback(
     (groupId: string) => {
@@ -87,22 +84,9 @@ export function FloatingActionBar({
   );
 
   const handleRemoveFromGroups = useCallback(() => {
-    const groupsToDelete = groups.filter(
-      (g) =>
-        g.pageIndices.length > 0 &&
-        g.pageIndices.every((p) => selectedPageIndices.has(p)),
-    );
-    unassignPages(selected);
-    for (const g of groupsToDelete) removeGroup(g.id);
+    removePagesFromGroups(selected);
     clearSelection();
-  }, [
-    groups,
-    selectedPageIndices,
-    selected,
-    unassignPages,
-    removeGroup,
-    clearSelection,
-  ]);
+  }, [selected, removePagesFromGroups, clearSelection]);
 
   useEffect(() => {
     if (renamingGroupId) {

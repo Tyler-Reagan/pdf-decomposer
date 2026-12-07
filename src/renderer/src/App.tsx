@@ -8,6 +8,7 @@ import { Processing, Complete, ErrorScreen } from "./phases/Processing";
 import { TourOverlay } from "./components/Tour/TourOverlay";
 import { useTour } from "./components/Tour/useTour";
 import { PdfRenderProvider } from "./lib/PdfRenderProvider";
+import { confirmDiscardWork } from "./lib/confirmDiscardWork";
 import {
   TITLE_BAR_HEIGHT,
   WIN_TITLE_BAR_CONTROLS_WIDTH,
@@ -89,7 +90,6 @@ function useAppVersion() {
 
 export function App() {
   const phase = usePdfStore((s) => s.phase);
-  const groups = usePdfStore((s) => s.groups);
   const reset = usePdfStore((s) => s.reset);
   const filePath = usePdfStore((s) => s.loadedPdf?.filePath ?? "");
   const reloadToken = usePdfStore((s) => s.reloadToken);
@@ -103,16 +103,9 @@ export function App() {
   const showHomeButton = phase !== "drop" && phase !== "processing";
 
   const handleHome = useCallback(() => {
-    const hasWork = groups.some((g) => g.pageIndices.length > 0);
-    if (
-      hasWork &&
-      !window.confirm(
-        "Load a different file? Your current groups will be lost.",
-      )
-    )
-      return;
+    if (!confirmDiscardWork()) return;
     reset();
-  }, [groups, reset]);
+  }, [reset]);
 
   return (
     <div className="h-screen flex flex-col overflow-hidden bg-surf-2 text-ink-1 ring-1 ring-bdr/40">

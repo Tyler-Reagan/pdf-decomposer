@@ -54,9 +54,11 @@ export interface PageState {
   rotation: 0 | 90 | 180 | 270; // delta on top of the source page's existing rotation
 }
 
-export interface PageEditSnapshot {
+// One undo/redo entry: everything an edit in the page selector can change.
+export interface HistorySnapshot {
   pages: PageState[];
   groups: PageGroup[];
+  metaGroups: MetaGroup[];
   selectedPageIndices: Set<number>;
 }
 

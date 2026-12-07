@@ -1,6 +1,10 @@
 import { useRef, useState, useCallback, useEffect } from "react";
 import { useShallow } from "zustand/shallow";
-import { usePdfStore } from "../../store/usePdfStore";
+import {
+  usePdfStore,
+  selectHasUnsavedPageEdits,
+} from "../../store/usePdfStore";
+import { confirmDiscardWork } from "../../lib/confirmDiscardWork";
 import { PageNode } from "./PageNode";
 import { GroupPanel } from "./GroupPanel";
 import { FloatingActionBar } from "./FloatingActionBar";
@@ -28,6 +32,8 @@ export function PageSelector() {
     redoStack,
     rotatePage,
     deletePage,
+    rotatePages,
+    deletePages,
     undo,
     redo,
     commitSave,
@@ -37,6 +43,8 @@ export function PageSelector() {
     clearSelection,
     groups,
     setPhase,
+    reset,
+    dirty,
   } = usePdfStore(
     useShallow((s) => ({
       loadedPdf: s.loadedPdf,
@@ -45,6 +53,8 @@ export function PageSelector() {
       redoStack: s.redoStack,
       rotatePage: s.rotatePage,
       deletePage: s.deletePage,
+      rotatePages: s.rotatePages,
+      deletePages: s.deletePages,
       undo: s.undo,
       redo: s.redo,
       commitSave: s.commitSave,
@@ -54,6 +64,8 @@ export function PageSelector() {
       clearSelection: s.clearSelection,
       groups: s.groups,
       setPhase: s.setPhase,
+      reset: s.reset,
+      dirty: selectHasUnsavedPageEdits(s),
     })),
   );
 
@@ -297,34 +309,32 @@ export function PageSelector() {
   // Hooks must always run; bail out after they're declared.
   const totalPages = pages.length;
 
-  // undoStack is pushed on every rotate/delete and cleared on load/commitSave,
-  // so its length already *is* "edits pending since the last save" — no need
-  // to separately compare page counts or scan rotations. A rotate immediately
-  // followed by its inverse will still read as dirty until saved/undone; that's
-  // intentional (fail toward "ask to save" rather than get stuck un-dirty).
-  const dirty = undoStack.length > 0;
+  // `dirty` (from selectHasUnsavedPageEdits) compares `pages` with the file
+  // on disk, so it only tracks edits Save would write — group edits share
+  // the undo history but don't make the PDF dirty, and a rotate undone by
+  // its inverse reads clean.
   const canUndo = undoStack.length > 0;
   const canRedo = redoStack.length > 0;
   const rotatedCount = pages.filter((p) => p.rotation !== 0).length;
   const deletedCount = (loadedPdf?.totalPages ?? 0) - pages.length;
 
+  const selectedPageIds = useCallback(
+    () =>
+      [...selectedPageIndices]
+        .map((position) => pages[position]?.pageId)
+        .filter((id): id is string => Boolean(id)),
+    [selectedPageIndices, pages],
+  );
+
   const rotateSelection = useCallback(
-    (direction: "cw" | "ccw") => {
-      for (const position of selectedPageIndices) {
-        const pageId = pages[position]?.pageId;
-        if (pageId) rotatePage(pageId, direction);
-      }
-    },
-    [selectedPageIndices, pages, rotatePage],
+    (direction: "cw" | "ccw") => rotatePages(selectedPageIds(), direction),
+    [selectedPageIds, rotatePages],
   );
 
   const deleteSelection = useCallback(() => {
-    const pageIds = [...selectedPageIndices]
-      .map((position) => pages[position]?.pageId)
-      .filter((id): id is string => Boolean(id));
-    for (const pageId of pageIds) deletePage(pageId);
+    deletePages(selectedPageIds());
     clearSelection();
-  }, [selectedPageIndices, pages, deletePage, clearSelection]);
+  }, [selectedPageIds, deletePages, clearSelection]);
 
   const canDeleteSelection = pages.length - selectedPageIndices.size >= 1;
 
@@ -467,6 +477,40 @@ export function PageSelector() {
     return () => window.removeEventListener("keydown", handler);
   }, [totalPages, setSelectedPageIndices]);
 
+  // The gate only makes sense while there are unsaved edits. A save that
+  // completes (or undoing back to clean) closes it instead of leaving a
+  // "Save your changes?" popover over a clean document.
+  useEffect(() => {
+    if (!dirty) setShowSaveGate(false);
+  }, [dirty]);
+
+  // Cmd/Ctrl+Z undoes and Shift+Cmd/Ctrl+Z or Ctrl+Y redoes the last edit
+  // (pages, groups, meta groups). Text fields keep their own native undo.
+  useEffect(() => {
+    const handler = (e: KeyboardEvent): void => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      // Edits are locked while a save is in flight.
+      if (saving) return;
+      const t = e.target;
+      if (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLTextAreaElement ||
+        (t instanceof HTMLElement && t.isContentEditable)
+      )
+        return;
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if ((key === "z" && e.shiftKey) || (key === "y" && e.ctrlKey)) {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [undo, redo, saving]);
+
   if (!loadedPdf) return null;
 
   return (
@@ -475,8 +519,8 @@ export function PageSelector() {
       <div className="flex items-center px-6 py-4 border-b border-bdr-hi flex-shrink-0 gap-4">
         <button
           onClick={() => {
-            clearSelection();
-            setPhase("drop");
+            if (!confirmDiscardWork()) return;
+            reset();
           }}
           className="text-ink-3 hover:text-ink-2 transition-colors cursor-pointer"
           title="Back"
