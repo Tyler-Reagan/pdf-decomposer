@@ -6,7 +6,7 @@ export type AppPhase =
   | "complete"
   | "error";
 
-export const PHASE_SEQUENCE = [
+const PHASE_SEQUENCE = [
   "drop",
   "selecting",
   "configuring",

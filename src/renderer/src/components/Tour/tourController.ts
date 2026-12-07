@@ -7,7 +7,7 @@ export interface TourState {
   stepIndex: number;
 }
 
-export interface TourView {
+interface TourView {
   currentStep: TourStep | null;
   stepIndex: number;
   totalSteps: number;

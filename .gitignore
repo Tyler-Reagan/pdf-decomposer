@@ -7,4 +7,6 @@ out
 .env.local
 *.pdf
 *Zone.Identifier
-*/.claude/settings.local.json
+*.tsbuildinfo
+.claude/settings.local.json
+**/.claude/settings.local.json

@@ -52,7 +52,12 @@ export function useTour() {
   );
 
   const next = useCallback(() => {
-    commit(advance({ active: tourActive, stepIndex: tourStepIndex }, TOUR_STEPS.length));
+    commit(
+      advance(
+        { active: tourActive, stepIndex: tourStepIndex },
+        TOUR_STEPS.length,
+      ),
+    );
   }, [commit, tourActive, tourStepIndex]);
 
   const prev = useCallback(() => {

@@ -9,42 +9,49 @@ Built with Electron, React, and pdf-lib.
 - Drag-and-drop PDF loading
 - Visual page thumbnails with lazy rendering via Web Worker
 - Flexible page selection: click, shift-click, ctrl-click, or drag to lasso
+- Rotate and delete pages, with undo/redo, and save the edits back to the PDF
 - Group pages with custom labels and colors
-- Configure output filenames and destination folder
+- Configure output filenames and destination folders
 - Outputs one PDF per group, preserving original page content
 
 ## Installation
 
 Download the latest release from the [Releases](../../releases) page:
 
-- **PDFDecomposer-Setup-x.x.x.exe** — NSIS installer (installs to `%LOCALAPPDATA%`, no admin required)
+| Platform | Artifact                                                                                |
+| -------- | --------------------------------------------------------------------------------------- |
+| Windows  | `PDFDecomposer-Setup-x.x.x.exe` — NSIS installer (per-user, no admin required)          |
+| macOS    | `PDFDecomposer-x.x.x-x64.dmg` (Intel) / `PDFDecomposer-x.x.x-arm64.dmg` (Apple silicon) |
+| Linux    | `PDFDecomposer-x.x.x.AppImage` (x64)                                                    |
 
 ## Development
 
-**Prerequisites:** Node.js 20+
+**Prerequisites:** Node.js 22+
 
 ```bash
 npm install
 npm run dev
 ```
 
-**Build (transpile only):**
+### Scripts
 
-```bash
-npm run build
-```
-
-**Package for Windows (run on Windows or via CI):**
-
-```bash
-npm run dist
-```
-
-Before packaging, place a 256x256 icon at `resources/icon.ico`. The CI workflow generates a placeholder automatically if none is present.
+| Script                 | What it does                                                       |
+| ---------------------- | ------------------------------------------------------------------ |
+| `npm run dev`          | Start the app in development mode with hot reload                  |
+| `npm run build`        | Build the demo PDF and transpile main/preload/renderer into `out/` |
+| `npm run dist`         | Build and package for the current platform into `dist/`            |
+| `npm run dist:win`     | Build and package the Windows NSIS installer                       |
+| `npm test`             | Run the unit tests (Vitest)                                        |
+| `npm run lint`         | Lint with ESLint                                                   |
+| `npm run typecheck`    | Type-check the main/preload and renderer projects                  |
+| `npm run knip`         | Report unused files, exports, and dependencies                     |
+| `npm run format`       | Format the repo with Prettier                                      |
+| `npm run format:check` | Check formatting without writing                                   |
 
 ## CI / Releases
 
-GitHub Actions builds Windows artifacts on every push to a `v*` tag and on manual dispatch. Artifacts are attached to the GitHub Release automatically.
+- **Checks** (`.github/workflows/ci.yml`) run on every pull request and every push to `master`: lint, typecheck, tests, knip, and format check.
+- **Release builds** (`.github/workflows/build.yml`) run on every push to a `v*` tag (and on manual dispatch). They run the same checks first, then build Windows, macOS, and Linux artifacts, and attach them to the GitHub Release.
 
 To publish a release:
 
@@ -57,8 +64,8 @@ git push origin v1.0.0
 
 | Layer         | Library                     |
 | ------------- | --------------------------- |
-| Shell         | Electron 33                 |
-| Bundler       | electron-vite 2 / Vite 5    |
+| Shell         | Electron 41                 |
+| Bundler       | electron-vite 5 / Vite 7    |
 | UI            | React 19 + Tailwind v4      |
 | State         | Zustand 5 + Immer           |
 | Animation     | Framer Motion 11            |
