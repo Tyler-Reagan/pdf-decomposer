@@ -1,4 +1,3 @@
-import type { ElectronAPI } from "@electron-toolkit/preload";
 import type {
   SplitPdfParams,
   SplitPdfResult,
@@ -6,13 +5,15 @@ import type {
   SavePdfParams,
   SavePdfResult,
   PdfInfo,
+  OpenedFile,
 } from "../shared/types";
 
 export interface ElectronAppAPI {
+  platform: NodeJS.Platform;
   openPdfDialog(): Promise<string | null>;
   getPdfInfo(filePath: string): Promise<PdfInfo>;
-  readPdfFile(filePath: string): Promise<Buffer>;
-  storePdfData(data: Uint8Array, originalName: string): Promise<string>;
+  readPdfFile(filePath: string): Promise<Uint8Array>;
+  openDroppedFile(file: File): Promise<OpenedFile>;
   chooseSaveDirectory(defaultPath?: string): Promise<string | null>;
   splitPdf(params: SplitPdfParams): Promise<SplitPdfResult>;
   savePdf(params: SavePdfParams): Promise<SavePdfResult>;
@@ -24,7 +25,6 @@ export interface ElectronAppAPI {
 
 declare global {
   interface Window {
-    electron: ElectronAPI;
     electronAPI: ElectronAppAPI;
   }
 }

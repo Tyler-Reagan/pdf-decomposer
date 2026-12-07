@@ -124,7 +124,7 @@ export function App() {
             height: TITLE_BAR_HEIGHT,
             WebkitAppRegion: "drag",
             paddingRight:
-              window.electron?.process?.platform === "win32"
+              window.electronAPI.platform === "win32"
                 ? WIN_TITLE_BAR_CONTROLS_WIDTH
                 : undefined,
           } as React.CSSProperties

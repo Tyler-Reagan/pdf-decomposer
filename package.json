@@ -23,7 +23,6 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@electron-toolkit/preload": "^3.0.1",
     "@electron-toolkit/utils": "^3.0.0",
     "@fontsource/inter": "^5.2.8",
     "electron-window-state": "^5.0.3",

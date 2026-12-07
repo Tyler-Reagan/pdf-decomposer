@@ -46,3 +46,18 @@ export interface SavePdfResult {
   success: boolean;
   error?: string;
 }
+
+// Sent by the preload for a drag-dropped file: the OS path (may be "" when
+// the file has no real path, e.g. dragged from a browser) and its bytes,
+// read at drop time because such files can vanish moments later.
+export interface RegisterDroppedFileParams {
+  path: string;
+  bytes: Uint8Array;
+  name: string;
+}
+
+export interface OpenedFile {
+  filePath: string;
+  fileName: string;
+  temporary: boolean; // true = a private temp copy, not the user's file
+}

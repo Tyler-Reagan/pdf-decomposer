@@ -12,6 +12,19 @@ extraResources:
   - from: resources/demo.pdf
     to: demo.pdf
 
+# Electron fuses, flipped in the packaged binary: no ELECTRON_RUN_AS_NODE,
+# NODE_OPTIONS, or --inspect, and the app only loads from its (integrity-
+# checked) app.asar — so the shipped binary can't be repurposed as a general
+# Node runtime or have its code swapped out. Cookie encryption is left off on
+# purpose: the app uses no cookies, and on unsigned/ad-hoc macOS builds it
+# makes every rebuild or update prompt for the keychain password.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+
 win:
   requestedExecutionLevel: asInvoker
   signtoolOptions:

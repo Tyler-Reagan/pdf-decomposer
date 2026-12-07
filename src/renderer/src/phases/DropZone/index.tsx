@@ -57,12 +57,8 @@ export function DropZone() {
       }
       setIsLoading(true);
       try {
-        const arrayBuffer = await file.arrayBuffer();
-        const stablePath = await window.electronAPI.storePdfData(
-          new Uint8Array(arrayBuffer),
-          file.name,
-        );
-        await loadPdf(stablePath);
+        const opened = await window.electronAPI.openDroppedFile(file);
+        await loadPdf(opened.filePath);
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Failed to read dropped file",
