@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useShallow } from "zustand/shallow";
 import { usePdfStore } from "../../store/usePdfStore";
 import { X, Plus, Trash2 } from "lucide-react";
+import { isInteractiveTarget, isTypingTarget } from "../../lib/keyboard";
 
 interface FloatingActionBarProps {
   visible: boolean;
@@ -103,18 +104,27 @@ export function FloatingActionBar({
     if (!visible) return;
     const handler = (e: KeyboardEvent): void => {
       if (disabled) return;
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      )
-        return;
-
       if (e.key === "Escape") {
+        // A field or an open dialog gets Escape first (cancel/close it);
+        // only a bare Escape clears the selection.
+        if (isTypingTarget(e.target)) return;
+        if (
+          document.querySelector('[aria-modal="true"]') ||
+          (e.target instanceof Element &&
+            e.target.closest('[aria-modal="true"]'))
+        )
+          return;
         e.preventDefault();
         if (renamingGroupId) cancelRename();
         else clearSelection();
         return;
       }
+
+      // With focus on a button, link, field, or dialog, Enter/Delete/F2
+      // belong to it (e.g. Enter on a focused Save button must save, not
+      // create a group).
+      if (isInteractiveTarget(e.target)) return;
+
       if (e.key === "Enter") {
         e.preventDefault();
         if (!renamingGroupId) handleCreateGroup();
@@ -126,7 +136,7 @@ export function FloatingActionBar({
           startRename(commonGroup.id, commonGroup.name);
         return;
       }
-      if (e.key === "Backspace") {
+      if (e.key === "Backspace" || e.key === "Delete") {
         e.preventDefault();
         if (!renamingGroupId) handleRemoveFromGroups();
         return;

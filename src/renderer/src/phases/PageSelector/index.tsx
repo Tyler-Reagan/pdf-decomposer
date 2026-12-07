@@ -5,6 +5,8 @@ import {
   selectHasUnsavedPageEdits,
 } from "../../store/usePdfStore";
 import { confirmDiscardWork } from "../../lib/confirmDiscardWork";
+import { isInteractiveTarget, isTypingTarget } from "../../lib/keyboard";
+import { useClickOutside } from "../../lib/useClickOutside";
 import { PageNode } from "./PageNode";
 import { GroupPanel } from "./GroupPanel";
 import { FloatingActionBar } from "./FloatingActionBar";
@@ -149,6 +151,9 @@ export function PageSelector() {
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent, pageIndex: number) => {
+      // Only the primary button selects/lassos; right-click keeps the
+      // selection for the context menu.
+      if (e.button !== 0) return;
       e.preventDefault();
 
       if (e.shiftKey && lastClickIndexRef.current !== null) {
@@ -433,11 +438,8 @@ export function PageSelector() {
   // chain correctly instead of stalling on the React render cycle.
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      )
-        return;
+      // Arrows on a focused control/field/dialog are that element's.
+      if (isInteractiveTarget(e.target)) return;
 
       const cur = cursorRef.current;
       let next = cur;
@@ -477,27 +479,47 @@ export function PageSelector() {
     return () => window.removeEventListener("keydown", handler);
   }, [totalPages, setSelectedPageIndices]);
 
+  // The save gate popover opens on click only; outside click or Escape
+  // closes it.
+  const saveGateRef = useRef<HTMLDivElement>(null);
+  const closeSaveGate = useCallback(() => setShowSaveGate(false), []);
+  useClickOutside(saveGateRef, closeSaveGate, showSaveGate);
   // The gate only makes sense while there are unsaved edits. A save that
   // completes (or undoing back to clean) closes it instead of leaving a
   // "Save your changes?" popover over a clean document.
   useEffect(() => {
     if (!dirty) setShowSaveGate(false);
   }, [dirty]);
+  useEffect(() => {
+    if (!showSaveGate) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape") return;
+      // Capture phase + stopImmediatePropagation: closing the popover
+      // shouldn't also clear the page selection.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setShowSaveGate(false);
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", onKey, { capture: true });
+  }, [showSaveGate]);
 
   // Cmd/Ctrl+Z undoes and Shift+Cmd/Ctrl+Z or Ctrl+Y redoes the last edit
   // (pages, groups, meta groups). Text fields keep their own native undo.
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
-      // Edits are locked while a save is in flight.
-      if (saving) return;
-      const t = e.target;
+      // An open modal owns undo/redo (e.g. its own text field or buttons).
+      if (document.querySelector('[aria-modal="true"]')) return;
       if (
-        t instanceof HTMLInputElement ||
-        t instanceof HTMLTextAreaElement ||
-        (t instanceof HTMLElement && t.isContentEditable)
+        e.target instanceof Element &&
+        e.target.closest('[aria-modal="true"]')
       )
         return;
+      // Edits are locked while a save is in flight.
+      if (saving) return;
+      if (isTypingTarget(e.target)) return;
       const key = e.key.toLowerCase();
       if (key === "z" && !e.shiftKey) {
         e.preventDefault();
@@ -535,7 +557,10 @@ export function PageSelector() {
           <p className="text-ink-3 text-sm">{totalPages} pages</p>
         </div>
 
-        <div className="flex items-center gap-3 flex-shrink-0 relative">
+        <div
+          ref={saveGateRef}
+          className="flex items-center gap-3 flex-shrink-0 relative"
+        >
           {selectedPageIndices.size > 0 && (
             <span className="text-ink-3 text-sm">
               {selectedPageIndices.size} selected
@@ -544,10 +569,14 @@ export function PageSelector() {
           <Button
             variant="primary"
             // Never natively `disabled` while dirty — a disabled element
-            // suppresses click/hover entirely, and the gate popover (#8)
-            // needs both to fire. Disable natively only for the unrelated
-            // "no groups assigned yet" case.
+            // suppresses clicks, and clicking is what opens the gate
+            // popover (#8); aria-disabled tells assistive tech instead.
+            // Disable natively only for the unrelated "no groups assigned
+            // yet" case.
             disabled={!dirty && !canContinue}
+            aria-disabled={dirty ? true : undefined}
+            aria-expanded={dirty ? showSaveGate : undefined}
+            aria-haspopup={dirty ? "dialog" : undefined}
             onClick={() => {
               if (dirty) {
                 setShowSaveGate((v) => !v);
@@ -555,10 +584,6 @@ export function PageSelector() {
               }
               if (canContinue) setPhase("configuring");
             }}
-            onMouseEnter={() => {
-              if (dirty) setShowSaveGate(true);
-            }}
-            onMouseLeave={() => setShowSaveGate(false)}
             style={dirty ? { opacity: 0.4, cursor: "not-allowed" } : undefined}
             data-tour="configure-output-btn"
           >

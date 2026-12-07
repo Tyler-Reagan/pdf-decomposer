@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useShallow } from "zustand/shallow";
@@ -6,6 +6,7 @@ import { useTour } from "./useTour";
 import { usePdfStore } from "../../store/usePdfStore";
 import type { TourPlacement } from "./tourSteps";
 import { ipcErrorMessage } from "../../lib/ipcError";
+import { isInteractiveTarget, isTypingTarget } from "../../lib/keyboard";
 
 const TOOLTIP_W = 296;
 const TOOLTIP_OFFSET = 14;
@@ -91,6 +92,7 @@ export function TourOverlay() {
   );
 
   const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const [loadingDemo, setLoadingDemo] = useState(false);
 
   const measureTarget = useCallback(() => {
@@ -124,6 +126,29 @@ export function TourOverlay() {
     ]);
 
     const handler = (e: KeyboardEvent) => {
+      // Typing in a field (e.g. naming a group mid-tour) needs every key,
+      // Backspace and Enter included — leave those events alone.
+      if (isTypingTarget(e.target)) return;
+
+      // A control outside the tour card (Save, a toolbar button, a dialog)
+      // keeps its own Enter/Space/Delete/arrow behavior. The card's own
+      // buttons are exempted below for Enter/Space.
+      const targetInCard =
+        e.target instanceof Element &&
+        cardRef.current?.contains(e.target) === true;
+      if (isInteractiveTarget(e.target) && !targetInCard) return;
+
+      // Enter/Space on the tour card's own buttons (Next, Back, …) must
+      // activate them.
+      if (
+        (e.key === "Enter" || e.key === " ") &&
+        e.target instanceof Element &&
+        e.target.closest("button") &&
+        cardRef.current?.contains(e.target)
+      ) {
+        return;
+      }
+
       if (e.key === "Escape") {
         e.stopImmediatePropagation();
         dismiss();
@@ -227,6 +252,7 @@ export function TourOverlay() {
 
           {/* Tooltip */}
           <div
+            ref={cardRef}
             className="fixed z-[9002] pointer-events-auto"
             style={{
               top: pos.top,
