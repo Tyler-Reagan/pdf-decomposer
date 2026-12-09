@@ -19,7 +19,16 @@ import { PdfPreview } from "../../components/PdfPreview";
 import { useSplitPaneResize } from "../../lib/useSplitPaneResize";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ipcErrorMessage } from "../../lib/ipcError";
-import type { SavePdfParams } from "../../../../shared/types";
+import { rangeSet, toggleInSet } from "../../lib/pageSelection";
+import { nextPageIndex } from "../../lib/pageGridNav";
+import {
+  autoScrollDelta,
+  normalizeRect,
+  pagesInLasso,
+  type Rect,
+} from "../../lib/lasso";
+import { toSavePdfParams } from "../../lib/saveParams";
+import { fileNameFromPath } from "../../lib/pdfSession";
 
 const NODE_GRID_FLEX_DEFAULT = 0.35;
 const NODE_GRID_FLEX_MIN = 0.08;
@@ -165,20 +174,19 @@ export function PageSelector() {
       e.preventDefault();
 
       if (e.shiftKey && lastClickIndexRef.current !== null) {
-        const from = Math.min(lastClickIndexRef.current, pageIndex);
-        const to = Math.max(lastClickIndexRef.current, pageIndex);
-        const range = new Set(selectedPageIndices);
-        for (let i = from; i <= to; i++) range.add(i);
-        setSelectedPageIndices(range);
+        // Shift-click extends the selection: keep what was already selected.
+        setSelectedPageIndices(
+          new Set([
+            ...selectedPageIndices,
+            ...rangeSet(lastClickIndexRef.current, pageIndex),
+          ]),
+        );
         navigateWebview(pageIndex);
         return;
       }
 
       if (e.ctrlKey || e.metaKey) {
-        const next = new Set(selectedPageIndices);
-        if (next.has(pageIndex)) next.delete(pageIndex);
-        else next.add(pageIndex);
-        setSelectedPageIndices(next);
+        setSelectedPageIndices(toggleInSet(selectedPageIndices, pageIndex));
         lastClickIndexRef.current = pageIndex;
         navigateWebview(pageIndex);
         return;
@@ -232,27 +240,24 @@ export function PageSelector() {
       }
 
       if (isDraggingLasso.current) {
-        const x = Math.min(ox, curX);
-        const y = Math.min(oy, curY);
-        const w = Math.abs(curX - ox);
-        const h = Math.abs(curY - oy);
-        setLasso({ x, y, w, h });
+        const selectionRect = normalizeRect(lassoOriginRef.current, {
+          x: curX,
+          y: curY,
+        });
+        setLasso(selectionRect);
 
-        const selected = new Set<number>();
+        // DOM reads stay here; the hit test is pure.
+        const boxes = new Map<number, Rect>();
         for (const [idx, nodeEl] of nodeRefs.current) {
           const cr = nodeEl.getBoundingClientRect();
-          const cardL = cr.left - rect.left + el.scrollLeft;
-          const cardT = cr.top - rect.top + el.scrollTop;
-          if (
-            cardL < x + w &&
-            cardL + cr.width > x &&
-            cardT < y + h &&
-            cardT + cr.height > y
-          ) {
-            selected.add(idx);
-          }
+          boxes.set(idx, {
+            x: cr.left - rect.left + el.scrollLeft,
+            y: cr.top - rect.top + el.scrollTop,
+            w: cr.width,
+            h: cr.height,
+          });
         }
-        setSelectedPageIndices(selected);
+        setSelectedPageIndices(pagesInLasso(selectionRect, boxes));
       }
     },
     [setLasso, setSelectedPageIndices],
@@ -277,15 +282,13 @@ export function PageSelector() {
         return;
       }
       const rect = el.getBoundingClientRect();
-      const { y: clientY } = mousePositionRef.current;
-      const distBottom = rect.bottom - clientY;
-      const distTop = clientY - rect.top;
-
-      let delta = 0;
-      if (distBottom < ZONE && distBottom >= 0)
-        delta = Math.round(MAX_SPEED * (1 - distBottom / ZONE));
-      else if (distTop < ZONE && distTop >= 0)
-        delta = -Math.round(MAX_SPEED * (1 - distTop / ZONE));
+      const delta = autoScrollDelta({
+        pointerY: mousePositionRef.current.y,
+        top: rect.top,
+        bottom: rect.bottom,
+        zone: ZONE,
+        maxSpeed: MAX_SPEED,
+      });
 
       if (delta !== 0) {
         el.scrollTop += delta;
@@ -363,13 +366,7 @@ export function PageSelector() {
     // notice a change that slipped in while the save was awaiting disk I/O.
     const pagesAtCapture = pages;
     try {
-      const params: SavePdfParams = {
-        sourcePath: loadedPdf.filePath,
-        pages: pages.map((p) => ({
-          originalIndex: p.originalIndex,
-          rotationDelta: p.rotation,
-        })),
-      };
+      const params = toSavePdfParams(loadedPdf.filePath, pages);
       const result = await window.electronAPI.savePdf(params);
       if (result.canceled) return;
       if (!result.success) {
@@ -387,8 +384,7 @@ export function PageSelector() {
       if (result.savedPath && result.savedPath !== loadedPdf.filePath) {
         setLoadedPdfPath(
           result.savedPath,
-          result.savedPath.replace(/\\/g, "/").split("/").pop() ??
-            result.savedPath,
+          fileNameFromPath(result.savedPath),
           result.savedSizeBytes,
         );
       }
@@ -444,33 +440,18 @@ export function PageSelector() {
       // Arrows on a focused control/field/dialog are that element's.
       if (isInteractiveTarget(e.target)) return;
 
-      const cur = cursorRef.current;
-      let next = cur;
-      switch (e.key) {
-        case "ArrowRight":
-          next = Math.min(cur + 1, totalPages - 1);
-          break;
-        case "ArrowLeft":
-          next = Math.max(cur - 1, 0);
-          break;
-        case "ArrowDown":
-          next = Math.min(cur + GRID_COLS, totalPages - 1);
-          break;
-        case "ArrowUp":
-          next = Math.max(cur - GRID_COLS, 0);
-          break;
-        default:
-          return;
-      }
+      const next = nextPageIndex({
+        key: e.key,
+        current: cursorRef.current,
+        total: totalPages,
+        cols: GRID_COLS,
+      });
+      if (next === null) return;
       e.preventDefault();
       cursorRef.current = next;
 
       if (e.shiftKey && lastClickIndexRef.current !== null) {
-        const from = Math.min(lastClickIndexRef.current, next);
-        const to = Math.max(lastClickIndexRef.current, next);
-        const range = new Set<number>();
-        for (let i = from; i <= to; i++) range.add(i);
-        setSelectedPageIndices(range);
+        setSelectedPageIndices(rangeSet(lastClickIndexRef.current, next));
       } else {
         setSelectedPageIndices(new Set([next]));
         lastClickIndexRef.current = next;

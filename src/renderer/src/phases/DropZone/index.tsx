@@ -4,6 +4,7 @@ import { Zap, Layers, Scissors } from "lucide-react";
 import { useShallow } from "zustand/shallow";
 import { usePdfStore } from "../../store/usePdfStore";
 import { ipcErrorMessage } from "../../lib/ipcError";
+import { toLoadedPdf } from "../../lib/pdfSession";
 
 export function DropZone() {
   const { setLoadedPdf, setPhase, setError, setTourActive } = usePdfStore(
@@ -22,16 +23,9 @@ export function DropZone() {
       setIsLoading(true);
       try {
         const info = await window.electronAPI.getPdfInfo(filePath);
-        setLoadedPdf({
-          filePath,
-          fileName:
-            fileName ??
-            filePath.replace(/\\/g, "/").split("/").pop() ??
-            filePath,
-          totalPages: info.pageCount,
-          fileSizeBytes: info.fileSizeBytes,
-          isTemporaryCopy,
-        });
+        setLoadedPdf(
+          toLoadedPdf({ filePath, fileName, info, temporary: isTemporaryCopy }),
+        );
         setPhase("selecting");
       } catch (err) {
         setError(ipcErrorMessage(err, "Failed to load PDF"));
