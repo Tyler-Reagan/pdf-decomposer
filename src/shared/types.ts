@@ -60,9 +60,7 @@ export interface SavePdfResult {
   error?: string;
 }
 
-// Sent by the preload for a drag-dropped file: the OS path (may be "" when
-// the file has no real path, e.g. dragged from a browser) and its bytes,
-// read at drop time because such files can vanish moments later.
+// `path` is "" when the dropped file has no real path (e.g. from a browser).
 export interface RegisterDroppedFileParams {
   path: string;
   bytes: Uint8Array;

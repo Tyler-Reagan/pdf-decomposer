@@ -224,7 +224,6 @@ describe("usePdfStore unified undo history", () => {
     const s = usePdfStore.getState();
     expect(s.metaGroups.map((m) => m.id)).toEqual([mg.id]);
     expect(s.groups[0].metaGroupId).toBe(mg.id);
-    // no dangling reference: every metaGroupId points at an existing one
     for (const group of s.groups) {
       if (group.metaGroupId) {
         expect(s.metaGroups.some((m) => m.id === group.metaGroupId)).toBe(true);

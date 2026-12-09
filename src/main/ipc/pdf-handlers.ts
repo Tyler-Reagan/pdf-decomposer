@@ -1,7 +1,7 @@
 import { app, shell } from "electron";
 import { promises as fs } from "fs";
 import { EncryptedPDFError, PDFDocument } from "pdf-lib";
-import { resolveOutputPath, splitPdf } from "../utils/pdf-splitter";
+import { exists, resolveOutputPath, splitPdf } from "../utils/pdf-splitter";
 import { savePdf } from "../utils/save-pdf";
 import { runSavePdf } from "../utils/save-flow";
 import { findExistingOutputs } from "../utils/output-conflicts";
@@ -18,15 +18,6 @@ import type {
 
 const ENCRYPTED_MESSAGE =
   "This PDF is password-protected. Remove the password in your PDF reader and try again.";
-
-async function fileExists(p: string): Promise<boolean> {
-  try {
-    await fs.lstat(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export function registerPdfHandlers(): void {
   // Open file dialog
@@ -86,7 +77,7 @@ export function registerPdfHandlers(): void {
       resolveOutputPath,
       assertApprovedOutput: (dir, outputPath) =>
         pathRegistry.assertApprovedOutput(dir, outputPath),
-      fileExists,
+      fileExists: exists,
     }),
   );
 
@@ -110,9 +101,7 @@ export function registerPdfHandlers(): void {
     );
   });
 
-  // Save pending rotate/delete edits. In place for the user's own file; for a
-  // private temp copy (dropped from a browser/email) ask where to save, so
-  // edits never silently land in a temp dir.
+  // Save pending rotate/delete edits.
   handleTrusted(
     "save-pdf",
     async (event, params: SavePdfParams): Promise<SavePdfResult> => {

@@ -4,9 +4,6 @@ import * as path from "path";
 // calls. Main approves a path only when it came from somewhere the user
 // chose (an open/save dialog, a drop, the bundled demo) — so a compromised
 // or buggy renderer can't read arbitrary files or write PDFs anywhere.
-//
-// Pure (no Electron imports) so it's unit-testable; main uses the shared
-// `pathRegistry` instance, tests make fresh ones via `createPathRegistry()`.
 
 export interface PathRegistry {
   approveFile(p: string): void;

@@ -1,6 +1,5 @@
-// Predicates for global keyboard shortcuts: should a window-level keydown
-// leave this event to the element that has focus? Duck-typed on the few
-// Element members they need, so they're testable without a DOM.
+// Should a window-level shortcut leave this keydown to the focused element?
+// Duck-typed on the few Element members needed, so testable without a DOM.
 
 interface ElementLike {
   tagName?: unknown;

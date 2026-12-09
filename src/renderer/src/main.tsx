@@ -37,9 +37,8 @@ class ErrorBoundary extends React.Component<
   }
 }
 
-// A file dropped anywhere outside the drop zone would otherwise make the
-// window navigate to it. DropZone's own handlers still run (they call
-// preventDefault themselves); this only covers everywhere else.
+// A file dropped outside the drop zone would otherwise make the window
+// navigate to it.
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => e.preventDefault());
 

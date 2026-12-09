@@ -59,8 +59,6 @@ export function DropZone() {
       }
       setIsLoading(true);
       try {
-        // Main decides whether this is the user's real file (edit in place)
-        // or a throwaway one (private copy; Save becomes Save As).
         const opened = await window.electronAPI.openDroppedFile(file);
         await loadPdf(opened.filePath, opened.temporary, opened.fileName);
       } catch (err) {

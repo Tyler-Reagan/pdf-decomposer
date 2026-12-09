@@ -2,17 +2,10 @@ import { promises as fs, realpathSync } from "fs";
 import * as path from "path";
 import { outputFileName, sanitizeOutputBaseName } from "../../shared/filename";
 
-// Drag-dropped files: decide whether a dropped path is the user's real file
-// (load and save in place) or something the OS/browser/mail client put in a
-// throwaway location (keep a private copy; Save becomes Save As). Electron-
-// free so it can be tested; main passes in the temp roots.
-
 const TEMP_DIR_PREFIX = "pdf-decomposer-";
 const OWNER_FILE = ".owner.json";
 
-// Display name of the file the user actually dropped, keyed by the temp copy
-// it became. A sanitized temp basename (`.._evil name.pdf`) is not a good
-// default for the Save As dialog; this keeps the original.
+// Temp copy path -> the dropped file's own name, for the Save As default.
 const tempCopyOriginalNames = new Map<string, string>();
 
 function realpathOrSelf(p: string): string {
@@ -88,10 +81,8 @@ async function readOwnerPid(dir: string): Promise<number | null> {
   }
 }
 
-// Writes `bytes` into a fresh private dir under `tempBase`; returns the file
-// path and the dir (for cleanup). The owner file lets startup cleanup tell a
-// crashed session's leftovers from a copy another running instance is using.
-// Any write failure removes the whole dir so a half-written copy never leaks.
+// The owner file lets startup cleanup tell a crashed session's leftovers from
+// a copy another running instance is using.
 export async function writeTempCopy(
   tempBase: string,
   name: string,
@@ -107,7 +98,7 @@ export async function writeTempCopy(
     });
     await fs.writeFile(path.join(dir, OWNER_FILE), owner);
     await fs.writeFile(filePath, bytes);
-    tempCopyOriginalNames.set(path.resolve(filePath), String(name));
+    tempCopyOriginalNames.set(path.resolve(filePath), name);
     return { filePath, dir };
   } catch (err) {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
@@ -115,20 +106,12 @@ export async function writeTempCopy(
   }
 }
 
-// The dropped file's own name (not the sanitized temp copy name), for the
-// Save As dialog's default. Undefined if this isn't a temp copy from this run.
 export function originalTempCopyName(filePath: string): string | undefined {
-  try {
-    return tempCopyOriginalNames.get(path.resolve(filePath));
-  } catch {
-    return undefined;
-  }
+  return tempCopyOriginalNames.get(path.resolve(filePath));
 }
 
-// Best-effort removal of copies left behind by earlier sessions (e.g. after
-// a crash). Never removes a dir whose owner process is still alive; for the
-// rest, skips anything touched within `minAgeMs` (belt and braces for copies
-// whose owner file is missing, e.g. an older app version).
+// Best-effort removal of copies left behind by earlier sessions. The age limit
+// covers copies with no owner file (e.g. from an older app version).
 export async function removeStaleTempDirs(
   tempBase: string,
   minAgeMs: number,

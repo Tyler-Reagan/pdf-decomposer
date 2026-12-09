@@ -1,6 +1,5 @@
-// Whether a drag-dropped file is the user's own file (load and save in place)
-// or a copy that must live in app temp storage (Save becomes Save As). Pure
-// decision logic with injected checks, so it can be tested without Electron.
+// A drop is the user's own file (load and save in place) when it's a real PDF
+// outside the OS temp dirs; anything else gets a private copy and Save As.
 
 interface DroppedFileDeps {
   isRealPdfFile(p: string): Promise<boolean>;

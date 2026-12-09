@@ -39,8 +39,7 @@ function createWindow(): void {
     },
     webPreferences: {
       preload: join(__dirname, "../preload/index.js"),
-      // The preload only needs `electron` (contextBridge, ipcRenderer,
-      // webUtils), so it runs sandboxed; all file access goes through IPC
+      // The preload only needs `electron`; file access goes through IPC
       // handlers in main, which check the path allowlist.
       sandbox: true,
       contextIsolation: true,
@@ -54,15 +53,12 @@ function createWindow(): void {
     mainWindow.show();
   });
 
-  // Never open new Electron windows. GitHub links (Check for Updates) go to
-  // the OS browser; everything else is dropped.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedExternalUrl(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
 
-  // The window must only ever show the app itself — e.g. a file dropped
-  // outside the drop zone must not navigate it to file://.
+  // e.g. a file dropped outside the drop zone must not navigate to file://.
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (!isAppPageUrl(url, appOrigin)) event.preventDefault();
   });

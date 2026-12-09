@@ -1,17 +1,11 @@
-// Output file naming, shared by main (which builds the real paths and is the
-// authority) and the renderer (which mirrors it to preview names and flag
-// conflicts before the user hits Split). Pure string logic — no Node or DOM
-// imports — so both layers and the tests can use it.
+// Output file naming. Main is the authority; the renderer mirrors it to
+// preview names and flag conflicts before Split. No Node or DOM imports.
 
 // eslint-disable-next-line no-control-regex -- control chars are the point
 const ILLEGAL_CHARS = /[<>:"/\\|?*\x00-\x1F]/g;
 const WINDOWS_RESERVED = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?=\.|$)/i;
 
-// Turn whatever the user typed into a safe file base name (no extension):
-// strips a trailing ".pdf", replaces path separators / reserved characters /
-// control characters with "_", trims whitespace and trailing dots, and
-// defuses Windows device names (CON, COM1, …). Returns "" when nothing
-// usable is left.
+// A safe file base name (no extension), or "" when nothing usable is left.
 export function sanitizeOutputBaseName(name: string): string {
   let base = String(name).trim();
   base = base.replace(/\.pdf$/i, "");
@@ -37,7 +31,7 @@ interface OutputEntry {
   base: string; // already sanitized
 }
 
-export interface OutputConflicts {
+interface OutputConflicts {
   duplicates: string[]; // groupIds sharing a folder + name with another output
   matchesSource: string[]; // groupIds that would overwrite the source PDF
   empty: string[]; // groupIds with no usable name

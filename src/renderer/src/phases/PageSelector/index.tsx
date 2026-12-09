@@ -314,10 +314,6 @@ export function PageSelector() {
   // Hooks must always run; bail out after they're declared.
   const totalPages = pages.length;
 
-  // `dirty` (from selectHasUnsavedPageEdits) compares `pages` with the file
-  // on disk, so it only tracks edits Save would write — group edits share
-  // the undo history but don't make the PDF dirty, and a rotate undone by
-  // its inverse reads clean.
   const canUndo = undoStack.length > 0;
   const canRedo = redoStack.length > 0;
   const rotatedCount = pages.filter((p) => p.rotation !== 0).length;
@@ -401,8 +397,7 @@ export function PageSelector() {
 
   const isTemporaryCopy = loadedPdf?.isTemporaryCopy ?? false;
 
-  // In-place saves overwrite the user's file, so confirm first. A temp copy
-  // goes through the native Save As dialog instead, which is its own
+  // A temp copy goes through the native Save As dialog, which is its own
   // confirmation and never touches the original.
   const handleSaveClick = useCallback(() => {
     setShowSaveGate(false);
@@ -479,14 +474,10 @@ export function PageSelector() {
     return () => window.removeEventListener("keydown", handler);
   }, [totalPages, setSelectedPageIndices]);
 
-  // The save gate popover opens on click only; outside click or Escape
-  // closes it.
   const saveGateRef = useRef<HTMLDivElement>(null);
   const closeSaveGate = useCallback(() => setShowSaveGate(false), []);
   useClickOutside(saveGateRef, closeSaveGate, showSaveGate);
-  // The gate only makes sense while there are unsaved edits. A save that
-  // completes (or undoing back to clean) closes it instead of leaving a
-  // "Save your changes?" popover over a clean document.
+  // A save that completes (or undoing back to clean) closes the gate.
   useEffect(() => {
     if (!dirty) setShowSaveGate(false);
   }, [dirty]);
@@ -512,12 +503,6 @@ export function PageSelector() {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       // An open modal owns undo/redo (e.g. its own text field or buttons).
       if (document.querySelector('[aria-modal="true"]')) return;
-      if (
-        e.target instanceof Element &&
-        e.target.closest('[aria-modal="true"]')
-      )
-        return;
-      // Edits are locked while a save is in flight.
       if (saving) return;
       if (isTypingTarget(e.target)) return;
       const key = e.key.toLowerCase();

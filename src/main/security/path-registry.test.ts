@@ -68,7 +68,6 @@ describe("path registry — output directories", () => {
     expect(() =>
       reg.assertApprovedOutput(dir, path.join(dir, "a.pdf")),
     ).not.toThrow();
-    // trailing separator on the dir is normalized away
     expect(() =>
       reg.assertApprovedOutput(dir + path.sep, path.join(dir, "a.pdf")),
     ).not.toThrow();

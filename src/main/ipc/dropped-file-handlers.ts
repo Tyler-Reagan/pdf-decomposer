@@ -45,10 +45,8 @@ export function registerDroppedFileHandlers(): void {
     }
   });
 
-  // A drop is the user's own file when it has a real path outside the OS
-  // temp dirs: load it and save edits in place. Anything else (dragged from
-  // a browser download bar, an email, …) lives somewhere that may vanish, so
-  // keep a private copy and make Save a Save As.
+  // Anything not opened in place (dragged from a browser download bar, an
+  // email, …) lives somewhere that may vanish, so keep a private copy.
   handleTrusted(
     "register-dropped-file",
     async (

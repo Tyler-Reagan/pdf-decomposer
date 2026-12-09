@@ -90,7 +90,6 @@ describe("splitPdf", () => {
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/already exists/);
     expect(await fs.readFile(existing, "utf8")).toBe("keep me");
-    // checked up front: nothing was written
     expect(result.outputPaths).toEqual([]);
     await expect(fs.access(path.join(dir, "fresh.pdf"))).rejects.toThrow();
   });
@@ -142,7 +141,6 @@ describe("splitPdf", () => {
     expect(result.outputPaths).toEqual([path.join(dir, "ok.pdf")]);
     expect(result.failedGroupId).toBe("b");
     expect(events.at(-1)).toEqual({ current: 1, total: 3, done: true });
-    // no stray temp files left behind
     expect((await fs.readdir(dir)).sort()).toEqual(["ok.pdf", "source.pdf"]);
   });
 

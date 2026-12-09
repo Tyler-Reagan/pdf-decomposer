@@ -13,8 +13,6 @@ export function assertSafePdfPath(filePath: string, label: string): void {
 
 // Write to a sibling temp file, then rename over the target, so a crash or
 // full disk mid-write never leaves a truncated file where the real one was.
-// The replace keeps the target's permission bits; the temp file is removed if
-// anything fails.
 export async function writeFileAtomic(
   filePath: string,
   bytes: Uint8Array,
@@ -27,12 +25,10 @@ export async function writeFileAtomic(
   try {
     // Replacing an existing file would otherwise give it the temp file's
     // default mode (e.g. a user's 0600 PDF becoming 0644).
-    let existingMode: number | undefined;
-    try {
-      existingMode = (await fs.stat(filePath)).mode & 0o7777;
-    } catch {
-      existingMode = undefined;
-    }
+    const existingMode = await fs.stat(filePath).then(
+      (st) => st.mode & 0o7777,
+      () => undefined,
+    );
 
     await fs.writeFile(tempPath, bytes);
     if (existingMode !== undefined) {

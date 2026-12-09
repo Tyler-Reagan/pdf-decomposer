@@ -53,7 +53,7 @@ function emitProgress(
   try {
     onProgress(event);
   } catch {
-    // The renderer is gone; the files are what matter.
+    // ignore
   }
 }
 
@@ -68,7 +68,7 @@ function assertValidPageIndices(indices: unknown, pageCount: number): void {
   }
 }
 
-async function exists(p: string): Promise<boolean> {
+export async function exists(p: string): Promise<boolean> {
   try {
     await fs.lstat(p);
     return true;
@@ -116,10 +116,8 @@ export async function splitPdf(
       throw new Error("Two outputs have the same name in the same folder");
     }
 
-    // The string checks above can't see through symlinks or `..` in a folder
-    // path. Resolve each output's real folder and compare those, so a
-    // symlinked folder (or two spellings of one folder) can't write over the
-    // source PDF or each other.
+    // The string checks above can't see through symlinks or `..` in a
+    // folder path, so compare real folders too.
     const sourceKey = collisionKey(await realpathOrResolve(sourcePath));
     const realOutputs = new Map<string, string>(); // collision key -> real path
     for (const o of outputs) {

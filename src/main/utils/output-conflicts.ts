@@ -1,8 +1,5 @@
 import type { OutputTarget } from "../../shared/types";
 
-// Which requested outputs already exist on disk. Injectable so the handler's
-// decision logic can be tested without Electron/registry state.
-
 export interface OutputConflictDeps {
   resolveOutputPath(outputDir: string, baseName: string): string;
   assertApprovedOutput(outputDir: string, outputPath: string): void;

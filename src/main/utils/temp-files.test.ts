@@ -46,7 +46,6 @@ describe("isUnderAnyRoot", () => {
     expect(isUnderAnyRoot(path.resolve("/data/tmp/..foo.pdf"), [root])).toBe(
       true,
     );
-    // An actual parent reference is still outside.
     expect(isUnderAnyRoot(path.resolve("/data/foo.pdf"), [root])).toBe(false);
   });
 

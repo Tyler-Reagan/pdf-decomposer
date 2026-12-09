@@ -108,12 +108,7 @@ export function FloatingActionBar({
         // A field or an open dialog gets Escape first (cancel/close it);
         // only a bare Escape clears the selection.
         if (isTypingTarget(e.target)) return;
-        if (
-          document.querySelector('[aria-modal="true"]') ||
-          (e.target instanceof Element &&
-            e.target.closest('[aria-modal="true"]'))
-        )
-          return;
+        if (document.querySelector('[aria-modal="true"]')) return;
         e.preventDefault();
         if (renamingGroupId) cancelRename();
         else clearSelection();

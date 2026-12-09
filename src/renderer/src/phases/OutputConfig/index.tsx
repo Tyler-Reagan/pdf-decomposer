@@ -17,7 +17,6 @@ import {
   outputFileName,
   previewOutputPath,
   sanitizeOutputBaseName,
-  type OutputConflicts,
 } from "../../../../shared/filename";
 import type { SplitGroup } from "../../../../shared/types";
 
@@ -205,12 +204,14 @@ export function OutputConfig() {
     setSaveDirectory(dir);
   };
 
+  const fileNameFor = (groupId: string): string =>
+    activeOutputFiles.find((f) => f.groupId === groupId)?.outputFileName ?? "";
+
   const buildSplitGroups = (): SplitGroup[] =>
     activeGroups.map((g) => ({
       groupId: g.id,
       outputDir: getEffectiveDir(g),
-      baseName:
-        activeOutputFiles.find((f) => f.groupId === g.id)?.outputFileName ?? "",
+      baseName: fileNameFor(g.id),
       pageIndices: g.pageIndices,
     }));
 
@@ -284,13 +285,11 @@ export function OutputConfig() {
 
   // Mirror of main's checks, so problems show on the cards instead of
   // failing the split.
-  const conflicts: OutputConflicts = findOutputConflicts(
+  const conflicts = findOutputConflicts(
     activeGroups.map((g) => ({
       groupId: g.id,
       dir: getEffectiveDir(g),
-      base: sanitizeOutputBaseName(
-        activeOutputFiles.find((f) => f.groupId === g.id)?.outputFileName ?? "",
-      ),
+      base: sanitizeOutputBaseName(fileNameFor(g.id)),
     })),
     loadedPdf?.filePath ?? "",
   );
@@ -301,10 +300,7 @@ export function OutputConfig() {
       return "This would overwrite the PDF you're splitting";
     }
     if (conflicts.duplicates.includes(group.id)) {
-      const base = sanitizeOutputBaseName(
-        activeOutputFiles.find((f) => f.groupId === group.id)?.outputFileName ??
-          "",
-      );
+      const base = sanitizeOutputBaseName(fileNameFor(group.id));
       return `Two outputs are named '${outputFileName(base)}' in the same folder`;
     }
     return undefined;
@@ -315,8 +311,7 @@ export function OutputConfig() {
     activeGroups.every((g) => !!getEffectiveDir(g)) &&
     !hasOutputConflicts(conflicts);
 
-  // No PDF (e.g. state was reset underneath us): go back to the start. Done
-  // in an effect — setting store state during render is not allowed.
+  // Not during render: setting store state while rendering is not allowed.
   useEffect(() => {
     if (!loadedPdf) setPhase("drop");
   }, [loadedPdf, setPhase]);

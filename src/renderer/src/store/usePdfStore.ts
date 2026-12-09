@@ -203,9 +203,7 @@ function colorCoalesceKey(
     : undefined;
 }
 
-// True when applying `updates` would actually change anything. Group actions
-// use this to avoid recording undo entries for a no-op (e.g. unassigning a
-// page that isn't in any group), which would make Cmd+Z appear to do nothing.
+// No-op edits must not record undo entries, or Cmd+Z appears to do nothing.
 function hasChanges<T extends object>(target: T, updates: Partial<T>): boolean {
   return (Object.keys(updates) as (keyof T)[]).some(
     (key) => target[key] !== updates[key],

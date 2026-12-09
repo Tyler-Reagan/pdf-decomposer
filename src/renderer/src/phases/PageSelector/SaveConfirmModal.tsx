@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef } from "react";
+import { useId } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "../../components/Button";
+import { useCancelOnEscape } from "../../lib/useCancelOnEscape";
 
 interface SaveConfirmModalProps {
   rotatedCount: number;
@@ -16,23 +17,7 @@ export function SaveConfirmModal({
   onConfirm,
 }: SaveConfirmModalProps) {
   const titleId = useId();
-  const cancelRef = useRef<HTMLButtonElement>(null);
-
-  // Cancel is the safe default: focused on open, and what Escape does.
-  useEffect(() => {
-    cancelRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
+  const cancelRef = useCancelOnEscape(onCancel);
 
   return (
     <div className="absolute inset-0 z-50 bg-black/50 flex items-center justify-center">

@@ -126,28 +126,18 @@ export function TourOverlay() {
     ]);
 
     const handler = (e: KeyboardEvent) => {
-      // Typing in a field (e.g. naming a group mid-tour) needs every key,
-      // Backspace and Enter included — leave those events alone.
+      // Typing in a field (e.g. naming a group mid-tour) needs every key.
       if (isTypingTarget(e.target)) return;
 
-      // A control outside the tour card (Save, a toolbar button, a dialog)
-      // keeps its own Enter/Space/Delete/arrow behavior. The card's own
-      // buttons are exempted below for Enter/Space.
-      const targetInCard =
-        e.target instanceof Element &&
-        cardRef.current?.contains(e.target) === true;
-      if (isInteractiveTarget(e.target) && !targetInCard) return;
-
-      // Enter/Space on the tour card's own buttons (Next, Back, …) must
-      // activate them.
-      if (
-        (e.key === "Enter" || e.key === " ") &&
-        e.target instanceof Element &&
-        e.target.closest("button") &&
-        cardRef.current?.contains(e.target)
-      ) {
+      // Controls outside the tour card keep their own key behavior; the
+      // card's own buttons still get Enter/Space.
+      const cardTarget =
+        e.target instanceof Element && cardRef.current?.contains(e.target)
+          ? e.target
+          : null;
+      if (isInteractiveTarget(e.target) && !cardTarget) return;
+      if ((e.key === "Enter" || e.key === " ") && cardTarget?.closest("button"))
         return;
-      }
 
       if (e.key === "Escape") {
         e.stopImmediatePropagation();

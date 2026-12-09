@@ -23,10 +23,8 @@ const api = {
   readPdfFile: (filePath: string): Promise<Uint8Array> =>
     ipcRenderer.invoke("read-pdf-file", filePath),
 
-  // Resolves a dropped File to something main can open. The OS path comes
-  // from webUtils here (the renderer never hands main a raw path for drops),
-  // and the bytes are read immediately: files dragged from a browser or
-  // email client live in a temp dir that can disappear right after the drop.
+  // Bytes are read immediately: files dragged from a browser or email client
+  // live in a temp dir that can disappear right after the drop.
   openDroppedFile: async (file: File): Promise<OpenedFile> => {
     const path = webUtils.getPathForFile(file);
     const bytes = new Uint8Array(await file.arrayBuffer());

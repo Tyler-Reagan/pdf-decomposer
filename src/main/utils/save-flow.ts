@@ -1,9 +1,8 @@
 import * as path from "path";
 import type { SavePdfParams, SavePdfResult } from "../../shared/types";
 
-// The save flow's decisions, separated from Electron so they can be tested
-// directly: in-place for the user's own file, Save As for a private temp copy.
-// `pdf-handlers.ts` supplies the dialog, registry and save function.
+// In place for the user's own file; Save As for a private temp copy, so
+// edits never silently land in a temp dir.
 
 export interface SaveDialogRequest {
   title: string;
@@ -22,23 +21,21 @@ export interface SaveFlowDeps {
   approveFile(filePath: string): void;
 }
 
-// The Save As dialog can hand back a path with no extension (or a non-PDF
-// one); the user chose "Save PDF As", so make the result a .pdf file.
+// The Save As dialog can hand back a path with no (or a non-PDF) extension.
 export function withPdfExtension(filePath: string): string {
   return path.extname(filePath).toLowerCase() === ".pdf"
     ? filePath
     : `${filePath}.pdf`;
 }
 
-// Default file name in the Save As dialog: the name of the file the user
-// dropped, not the sanitized temp copy's basename. Drop any directory part so
-// a display name can never choose the destination folder.
+// Drop any directory part so a display name can never choose the
+// destination folder.
 export function saveAsDefaultName(
   originalName: string | undefined,
   sourcePath: string,
 ): string {
-  const raw = typeof originalName === "string" ? originalName : "";
-  const base = raw.replace(/\\/g, "/").split("/").pop()?.trim() ?? "";
+  const base =
+    (originalName ?? "").replace(/\\/g, "/").split("/").pop()?.trim() ?? "";
   return withPdfExtension(base !== "" ? base : path.basename(sourcePath));
 }
 

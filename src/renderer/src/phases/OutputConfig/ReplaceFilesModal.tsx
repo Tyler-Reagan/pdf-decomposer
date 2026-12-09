@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef } from "react";
+import { useId } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "../../components/Button";
+import { useCancelOnEscape } from "../../lib/useCancelOnEscape";
 
 interface ReplaceFilesModalProps {
   existingPaths: string[];
@@ -12,32 +13,14 @@ function fileName(p: string): string {
   return p.replace(/\\/g, "/").split("/").pop() ?? p;
 }
 
-// Confirms replacing output files that already exist on disk. Cancel is the
-// default (focused on open, and what Escape does).
 export function ReplaceFilesModal({
   existingPaths,
   onCancel,
   onConfirm,
 }: ReplaceFilesModalProps) {
   const titleId = useId();
-  const cancelRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useCancelOnEscape(onCancel);
   const count = existingPaths.length;
-
-  useEffect(() => {
-    cancelRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center">
