@@ -1,7 +1,11 @@
 import { app, shell } from "electron";
 import { promises as fs } from "fs";
 import { EncryptedPDFError, PDFDocument } from "pdf-lib";
-import { resolveOutputPath, splitPdf } from "../utils/pdf-splitter";
+import {
+  realpathOrResolve,
+  resolveOutputPath,
+  splitPdf,
+} from "../utils/pdf-splitter";
 import { exists } from "../utils/fs-atomic";
 import { savePdf } from "../utils/save-pdf";
 import { runSavePdf } from "../utils/save-flow";
@@ -78,6 +82,7 @@ export function registerPdfHandlers(): void {
   handleTrusted(IPC.checkOutputConflicts, (_event, targets: OutputTarget[]) =>
     findExistingOutputs(targets, {
       resolveOutputPath,
+      realpathOrResolve,
       assertApprovedOutput: (dir, outputPath) =>
         pathRegistry.assertApprovedOutput(dir, outputPath),
       fileExists: exists,

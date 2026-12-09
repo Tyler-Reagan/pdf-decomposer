@@ -14,6 +14,7 @@ import {
   restore,
   snapshot,
 } from "../history";
+import { pruneOutputConfigState } from "./output";
 
 let groupIdCounter = 0;
 const nextGroupId = (): string => `group-${++groupIdCounter}`;
@@ -217,6 +218,11 @@ export const createDocumentSlice: PdfStoreSlice<DocumentSlice> = (
       if (!s.groups.some((g) => g.id === id)) return;
       pushHistory(s);
       s.groups = s.groups.filter((g) => g.id !== id);
+      pruneOutputConfigState(
+        s,
+        s.groups.map((g) => g.id),
+        s.metaGroups.map((mg) => mg.id),
+      );
     }),
 
   updateGroup: (id, updates) =>
@@ -274,6 +280,12 @@ export const createDocumentSlice: PdfStoreSlice<DocumentSlice> = (
         g.pageIndices = g.pageIndices.filter((p) => !pageIndices.includes(p));
       }
       s.groups = s.groups.filter((g) => !emptied.has(g.id));
+      // Removals here delete groups too, so drop their output config.
+      pruneOutputConfigState(
+        s,
+        s.groups.map((g) => g.id),
+        s.metaGroups.map((mg) => mg.id),
+      );
     }),
 
   getGroupForPage: (pageIndex) => {
@@ -305,6 +317,11 @@ export const createDocumentSlice: PdfStoreSlice<DocumentSlice> = (
       for (const g of s.groups) {
         if (g.metaGroupId === id) g.metaGroupId = null;
       }
+      pruneOutputConfigState(
+        s,
+        s.groups.map((g) => g.id),
+        s.metaGroups.map((mg) => mg.id),
+      );
     }),
 
   updateMetaGroup: (id, updates) =>

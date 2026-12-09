@@ -34,6 +34,11 @@ export interface MetaGroup {
   color: string;
 }
 
+export interface MetaGroupDirConfig {
+  applyToAll: boolean;
+  dir: string;
+}
+
 export interface PageGroup {
   id: string;
   name: string;

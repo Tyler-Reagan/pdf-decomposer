@@ -1,7 +1,11 @@
+import * as path from "path";
 import type { OutputTarget } from "../../shared/types";
 
 export interface OutputConflictDeps {
   resolveOutputPath(outputDir: string, baseName: string): string;
+  // fs.realpath when the folder exists, path.resolve otherwise — the same
+  // normalization splitPdf uses, so a symlinked folder can't hide a file.
+  realpathOrResolve(p: string): Promise<string>;
   assertApprovedOutput(outputDir: string, outputPath: string): void;
   fileExists(p: string): Promise<boolean>;
 }
@@ -21,7 +25,11 @@ export async function findExistingOutputs(
     }
     const outputPath = deps.resolveOutputPath(outputDir, baseName);
     deps.assertApprovedOutput(outputDir, outputPath);
-    if (await deps.fileExists(outputPath)) existing.push(outputPath);
+    const realOutputPath = path.resolve(
+      await deps.realpathOrResolve(outputDir),
+      path.basename(outputPath),
+    );
+    if (await deps.fileExists(realOutputPath)) existing.push(outputPath);
   }
   return existing;
 }

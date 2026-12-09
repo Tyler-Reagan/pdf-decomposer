@@ -3,6 +3,7 @@ import type {
   HistorySnapshot,
   LoadedPdf,
   MetaGroup,
+  MetaGroupDirConfig,
   OutputFile,
   PageGroup,
   PageState,
@@ -56,11 +57,19 @@ export function clearSessionState(s: SessionResetFields): void {
 interface OutputResetFields {
   outputFiles: OutputFile[];
   saveDirectory: string;
+  outputDirs: Record<string, string>;
+  applyDirToAll: boolean;
+  dirOverrides: Set<string>;
+  metaGroupDirs: Record<string, MetaGroupDirConfig>;
 }
 
 export function clearOutputState(s: OutputResetFields): void {
   s.outputFiles = [];
   s.saveDirectory = "";
+  s.outputDirs = {};
+  s.applyDirToAll = false;
+  s.dirOverrides = new Set<string>();
+  s.metaGroupDirs = {};
 }
 
 interface TourResetFields {
