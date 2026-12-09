@@ -120,7 +120,6 @@ export function OutputConfig() {
       .map((g) => ({
         groupId: g.id,
         outputFileName: sanitizeOutputBaseName(g.name),
-        outputFilePath: "",
       }));
     setOutputFiles(initialFiles);
 

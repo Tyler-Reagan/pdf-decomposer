@@ -47,6 +47,7 @@ export function PageSelector() {
     setPhase,
     reset,
     dirty,
+    getGroupForPage,
   } = usePdfStore(
     useShallow((s) => ({
       loadedPdf: s.loadedPdf,
@@ -68,6 +69,7 @@ export function PageSelector() {
       setPhase: s.setPhase,
       reset: s.reset,
       dirty: selectHasUnsavedPageEdits(s),
+      getGroupForPage: s.getGroupForPage,
     })),
   );
 
@@ -683,7 +685,7 @@ export function PageSelector() {
                   position={position}
                   pageIndex={page.originalIndex}
                   rotation={page.rotation}
-                  group={groups.find((g) => g.pageIndices.includes(position))}
+                  group={getGroupForPage(position)}
                   isSelected={selectedPageIndices.has(position)}
                   isFocused={position === webviewPage}
                   onMouseDown={handleMouseDown}

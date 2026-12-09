@@ -45,7 +45,6 @@ export interface PageGroup {
 export interface OutputFile {
   groupId: string;
   outputFileName: string;
-  outputFilePath: string;
 }
 
 export interface PageState {

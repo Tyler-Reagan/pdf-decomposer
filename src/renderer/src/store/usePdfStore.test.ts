@@ -467,3 +467,155 @@ describe("usePdfStore session state", () => {
     });
   });
 });
+
+describe("usePdfStore phase, output and processing state", () => {
+  beforeEach(resetStore);
+
+  it("setPhase moves the app between phases", () => {
+    usePdfStore.getState().setPhase("configuring");
+    expect(usePdfStore.getState().phase).toBe("configuring");
+    usePdfStore.getState().setPhase("drop");
+    expect(usePdfStore.getState().phase).toBe("drop");
+  });
+
+  it("setError records the message and switches to the error phase", () => {
+    usePdfStore.getState().setError("boom");
+    const s = usePdfStore.getState();
+    expect(s.errorMessage).toBe("boom");
+    expect(s.phase).toBe("error");
+  });
+
+  it("setOutputFiles / updateOutputFile / setSaveDirectory update the output slice", () => {
+    const s0 = usePdfStore.getState();
+    s0.setOutputFiles([
+      { groupId: "a", outputFileName: "one" },
+      { groupId: "b", outputFileName: "two" },
+    ]);
+    s0.updateOutputFile("a", { outputFileName: "renamed" });
+    s0.setOutputFiles(usePdfStore.getState().outputFiles);
+    s0.setSaveDirectory("/Users/me/out");
+
+    const s = usePdfStore.getState();
+    expect(s.outputFiles).toEqual([
+      { groupId: "a", outputFileName: "renamed" },
+      { groupId: "b", outputFileName: "two" },
+    ]);
+    expect(s.saveDirectory).toBe("/Users/me/out");
+  });
+
+  it("updateOutputFile ignores an unknown group", () => {
+    usePdfStore
+      .getState()
+      .setOutputFiles([{ groupId: "a", outputFileName: "one" }]);
+    usePdfStore.getState().updateOutputFile("missing", { outputFileName: "x" });
+    expect(usePdfStore.getState().outputFiles).toEqual([
+      { groupId: "a", outputFileName: "one" },
+    ]);
+  });
+
+  it("setProcessingProgress tracks counters and derives a clamped ratio", () => {
+    usePdfStore.getState().setProcessingProgress(2, 4);
+    let s = usePdfStore.getState();
+    expect(s.processingCurrent).toBe(2);
+    expect(s.processingTotal).toBe(4);
+    expect(s.processingProgress).toBe(0.5);
+
+    usePdfStore.getState().setProcessingProgress(0, 0);
+    s = usePdfStore.getState();
+    expect(s.processingProgress).toBe(0);
+  });
+
+  it("setOutputFilePaths stores the written paths", () => {
+    usePdfStore.getState().setOutputFilePaths(["/out/a.pdf", "/out/b.pdf"]);
+    expect(usePdfStore.getState().outputFilePaths).toEqual([
+      "/out/a.pdf",
+      "/out/b.pdf",
+    ]);
+  });
+
+  it("tour setters toggle the tour and step", () => {
+    usePdfStore.getState().setTourActive(true);
+    usePdfStore.getState().setTourStepIndex(3);
+    expect(usePdfStore.getState().tourActive).toBe(true);
+    expect(usePdfStore.getState().tourStepIndex).toBe(3);
+    usePdfStore.getState().setTourStepIndex(0);
+    expect(usePdfStore.getState().tourStepIndex).toBe(0);
+  });
+
+  it("removeGroup drops the group and records one undo entry", () => {
+    loadPages(3);
+    const { addGroup, assignPagesToGroup, removeGroup, undo } =
+      usePdfStore.getState();
+    const g = addGroup("g");
+    assignPagesToGroup(g.id, [0, 1]);
+    const before = usePdfStore.getState().undoStack.length;
+
+    removeGroup(g.id);
+    expect(usePdfStore.getState().groups).toEqual([]);
+    expect(usePdfStore.getState().undoStack).toHaveLength(before + 1);
+
+    undo();
+    expect(usePdfStore.getState().groups.map((x) => x.id)).toEqual([g.id]);
+  });
+
+  it("unassignPages removes pages from groups as its own undo entry", () => {
+    loadPages(4);
+    const { addGroup, assignPagesToGroup, unassignPages, undo } =
+      usePdfStore.getState();
+    const g = addGroup("g");
+    assignPagesToGroup(g.id, [0, 1, 2]);
+    const before = usePdfStore.getState().undoStack.length;
+
+    unassignPages([1]);
+
+    let s = usePdfStore.getState();
+    expect(s.groups[0].pageIndices).toEqual([0, 2]);
+    expect(s.undoStack).toHaveLength(before + 1);
+
+    undo();
+    s = usePdfStore.getState();
+    expect(s.groups[0].pageIndices).toEqual([0, 1, 2]);
+  });
+
+  it("reset clears every slice and builds fresh collections", () => {
+    loadPages(3);
+    const s0 = usePdfStore.getState();
+    s0.addGroup("g");
+    s0.setSelectedPageIndices(new Set([0, 1]));
+    s0.setOutputFiles([{ groupId: "group-1", outputFileName: "one" }]);
+    s0.setSaveDirectory("/out");
+    s0.setOutputFilePaths(["/out/one.pdf"]);
+    s0.setProcessingProgress(1, 2);
+    s0.setError("boom");
+    s0.setTourActive(true);
+    s0.setTourStepIndex(2);
+
+    usePdfStore.getState().reset();
+
+    const s = usePdfStore.getState();
+    expect(s.phase).toBe("drop");
+    expect(s.loadedPdf).toBeNull();
+    expect(s.pages).toEqual([]);
+    expect(s.groups).toEqual([]);
+    expect(s.metaGroups).toEqual([]);
+    expect(s.selectedPageIndices).toEqual(new Set());
+    expect(s.undoStack).toEqual([]);
+    expect(s.redoStack).toEqual([]);
+    expect(s.outputFiles).toEqual([]);
+    expect(s.saveDirectory).toBe("");
+    expect(s.outputFilePaths).toEqual([]);
+    expect(s.errorMessage).toBe("");
+    expect(s.processingProgress).toBe(0);
+    expect(s.processingCurrent).toBe(0);
+    expect(s.processingTotal).toBe(0);
+    expect(s.tourActive).toBe(false);
+    expect(s.tourStepIndex).toBe(0);
+
+    const firstPages = s.pages;
+    usePdfStore.getState().reset();
+    expect(usePdfStore.getState().pages).not.toBe(firstPages);
+    expect(usePdfStore.getState().selectedPageIndices).not.toBe(
+      s.selectedPageIndices,
+    );
+  });
+});
