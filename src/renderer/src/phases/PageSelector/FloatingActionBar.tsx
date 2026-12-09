@@ -3,29 +3,34 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useShallow } from "zustand/shallow";
 import { usePdfStore } from "../../store/usePdfStore";
 import { X, Plus, Trash2 } from "lucide-react";
+import { isInteractiveTarget, isTypingTarget } from "../../lib/keyboard";
 
 interface FloatingActionBarProps {
   visible: boolean;
+  // True while a save is in flight: edits must not slip in and be marked
+  // saved by a commit that already captured the old page list.
+  disabled?: boolean;
 }
 
-export function FloatingActionBar({ visible }: FloatingActionBarProps) {
+export function FloatingActionBar({
+  visible,
+  disabled = false,
+}: FloatingActionBarProps) {
   const {
     selectedPageIndices,
     groups,
-    addGroup,
+    createGroupFromPages,
     assignPagesToGroup,
-    unassignPages,
-    removeGroup,
+    removePagesFromGroups,
     updateGroup,
     clearSelection,
   } = usePdfStore(
     useShallow((s) => ({
       selectedPageIndices: s.selectedPageIndices,
       groups: s.groups,
-      addGroup: s.addGroup,
+      createGroupFromPages: s.createGroupFromPages,
       assignPagesToGroup: s.assignPagesToGroup,
-      unassignPages: s.unassignPages,
-      removeGroup: s.removeGroup,
+      removePagesFromGroups: s.removePagesFromGroups,
       updateGroup: s.updateGroup,
       clearSelection: s.clearSelection,
     })),
@@ -67,10 +72,9 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
   }, []);
 
   const handleCreateGroup = useCallback(() => {
-    const group = addGroup();
-    assignPagesToGroup(group.id, selected);
+    const group = createGroupFromPages(selected);
     startRename(group.id, group.name);
-  }, [addGroup, assignPagesToGroup, selected, startRename]);
+  }, [createGroupFromPages, selected, startRename]);
 
   const handleAssignToGroup = useCallback(
     (groupId: string) => {
@@ -81,22 +85,9 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
   );
 
   const handleRemoveFromGroups = useCallback(() => {
-    const groupsToDelete = groups.filter(
-      (g) =>
-        g.pageIndices.length > 0 &&
-        g.pageIndices.every((p) => selectedPageIndices.has(p)),
-    );
-    unassignPages(selected);
-    for (const g of groupsToDelete) removeGroup(g.id);
+    removePagesFromGroups(selected);
     clearSelection();
-  }, [
-    groups,
-    selectedPageIndices,
-    selected,
-    unassignPages,
-    removeGroup,
-    clearSelection,
-  ]);
+  }, [selected, removePagesFromGroups, clearSelection]);
 
   useEffect(() => {
     if (renamingGroupId) {
@@ -112,18 +103,23 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
   useEffect(() => {
     if (!visible) return;
     const handler = (e: KeyboardEvent): void => {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      )
-        return;
-
+      if (disabled) return;
       if (e.key === "Escape") {
+        // A field or an open dialog gets Escape first (cancel/close it);
+        // only a bare Escape clears the selection.
+        if (isTypingTarget(e.target)) return;
+        if (document.querySelector('[aria-modal="true"]')) return;
         e.preventDefault();
         if (renamingGroupId) cancelRename();
         else clearSelection();
         return;
       }
+
+      // With focus on a button, link, field, or dialog, Enter/Delete/F2
+      // belong to it (e.g. Enter on a focused Save button must save, not
+      // create a group).
+      if (isInteractiveTarget(e.target)) return;
+
       if (e.key === "Enter") {
         e.preventDefault();
         if (!renamingGroupId) handleCreateGroup();
@@ -135,7 +131,7 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
           startRename(commonGroup.id, commonGroup.name);
         return;
       }
-      if (e.key === "Backspace") {
+      if (e.key === "Backspace" || e.key === "Delete") {
         e.preventDefault();
         if (!renamingGroupId) handleRemoveFromGroups();
         return;
@@ -145,6 +141,7 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
     return () => window.removeEventListener("keydown", handler);
   }, [
     visible,
+    disabled,
     renamingGroupId,
     commonGroup,
     handleCreateGroup,
@@ -202,7 +199,8 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
                 </span>
                 <button
                   onClick={confirmRename}
-                  className="text-acc hover:text-acc-hi text-[11px] font-medium transition-colors"
+                  disabled={disabled}
+                  className="text-acc hover:text-acc-hi disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-medium transition-colors"
                 >
                   Save
                 </button>
@@ -231,7 +229,8 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
                     <button
                       key={group.id}
                       onClick={() => handleAssignToGroup(group.id)}
-                      className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-ctrl transition-colors text-left w-full group/row"
+                      disabled={disabled}
+                      className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-ctrl disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-left w-full group/row"
                     >
                       <span
                         className="w-2.5 h-2.5 rounded-full flex-shrink-0"
@@ -253,8 +252,9 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
               >
                 <button
                   onClick={handleCreateGroup}
+                  disabled={disabled}
                   title="Create new output file (↵)"
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-acc/15 hover:bg-acc/25 border border-acc/25 hover:border-acc/45 transition-colors text-[11px] font-medium text-acc flex-1"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-acc/15 hover:bg-acc/25 border border-acc/25 hover:border-acc/45 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-[11px] font-medium text-acc flex-1"
                 >
                   <Plus size={10} strokeWidth={2.5} />
                   New Output File
@@ -262,8 +262,9 @@ export function FloatingActionBar({ visible }: FloatingActionBarProps) {
                 {hasAssignedPages && (
                   <button
                     onClick={handleRemoveFromGroups}
+                    disabled={disabled}
                     title="Remove from output file (⌫)"
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-ctrl transition-colors text-[11px] font-medium text-ink-3 hover:text-ink-2 flex-shrink-0"
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-ctrl disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-[11px] font-medium text-ink-3 hover:text-ink-2 flex-shrink-0"
                   >
                     <Trash2 size={10} strokeWidth={2} />
                     Remove

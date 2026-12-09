@@ -12,6 +12,17 @@ extraResources:
   - from: resources/demo.pdf
     to: demo.pdf
 
+# No RUN_AS_NODE, NODE_OPTIONS or --inspect, and the app only loads from its
+# integrity-checked app.asar. Cookie encryption is left off on purpose: the app uses no cookies, and on
+# unsigned/ad-hoc macOS builds it makes every rebuild or update prompt for the
+# keychain password.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+
 win:
   requestedExecutionLevel: asInvoker
   signtoolOptions:

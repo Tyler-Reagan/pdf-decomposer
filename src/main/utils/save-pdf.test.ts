@@ -36,9 +36,87 @@ describe("savePdf", () => {
       ],
     });
 
-    expect(result).toEqual({ success: true });
+    expect(result).toEqual({
+      success: true,
+      savedPath: sourcePath,
+      savedSizeBytes: expect.any(Number),
+    });
     const saved = await PDFDocument.load(await fs.readFile(sourcePath));
     expect(saved.getPageCount()).toBe(2);
+  });
+
+  it("writes to destPath instead of the source when given (Save As)", async () => {
+    await makeSourcePdf(2);
+    const dest = path.join(dir, "copy.pdf");
+
+    const result = await savePdf(
+      { sourcePath, pages: [{ originalIndex: 1, rotationDelta: 0 }] },
+      dest,
+    );
+
+    expect(result).toEqual({
+      success: true,
+      savedPath: dest,
+      savedSizeBytes: expect.any(Number),
+    });
+    expect(
+      (await PDFDocument.load(await fs.readFile(dest))).getPageCount(),
+    ).toBe(1);
+    expect(
+      (await PDFDocument.load(await fs.readFile(sourcePath))).getPageCount(),
+    ).toBe(2);
+  });
+
+  it("saves through a symlinked source to its target, keeping the link", async () => {
+    await makeSourcePdf(2);
+    const link = path.join(dir, "link.pdf");
+    try {
+      await fs.symlink(sourcePath, link);
+    } catch (err) {
+      console.warn("skipping symlink test: symlinks unavailable", err);
+      return;
+    }
+
+    const result = await savePdf({
+      sourcePath: link,
+      pages: [{ originalIndex: 0, rotationDelta: 0 }],
+    });
+
+    expect(result.success).toBe(true);
+    expect((await fs.lstat(link)).isSymbolicLink()).toBe(true);
+    expect(
+      (await PDFDocument.load(await fs.readFile(sourcePath))).getPageCount(),
+    ).toBe(1);
+  });
+
+  it("rejects an empty page list without touching the file", async () => {
+    await makeSourcePdf(2);
+    const before = await fs.readFile(sourcePath);
+
+    const result = await savePdf({ sourcePath, pages: [] });
+
+    expect(result.success).toBe(false);
+    expect(await fs.readFile(sourcePath)).toEqual(before);
+  });
+
+  it("rejects out-of-range or non-integer page indices", async () => {
+    await makeSourcePdf(2);
+    for (const originalIndex of [2, -1, 0.5]) {
+      const result = await savePdf({
+        sourcePath,
+        pages: [{ originalIndex, rotationDelta: 0 }],
+      });
+      expect(result).toEqual({ success: false, error: "Invalid page index" });
+    }
+  });
+
+  it("rejects a rotation that isn't a quarter turn", async () => {
+    await makeSourcePdf(1);
+    const result = await savePdf({
+      sourcePath,
+      pages: [{ originalIndex: 0, rotationDelta: 45 as 90 }],
+    });
+    expect(result).toEqual({ success: false, error: "Invalid page rotation" });
   });
 
   it("adds rotationDelta on top of the page's existing rotation", async () => {

@@ -1,10 +1,12 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useShallow } from "zustand/shallow";
 import { useTour } from "./useTour";
 import { usePdfStore } from "../../store/usePdfStore";
 import type { TourPlacement } from "./tourSteps";
+import { ipcErrorMessage } from "../../lib/ipcError";
+import { isInteractiveTarget, isTypingTarget } from "../../lib/keyboard";
 
 const TOOLTIP_W = 296;
 const TOOLTIP_OFFSET = 14;
@@ -90,6 +92,7 @@ export function TourOverlay() {
   );
 
   const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const [loadingDemo, setLoadingDemo] = useState(false);
 
   const measureTarget = useCallback(() => {
@@ -123,6 +126,19 @@ export function TourOverlay() {
     ]);
 
     const handler = (e: KeyboardEvent) => {
+      // Typing in a field (e.g. naming a group mid-tour) needs every key.
+      if (isTypingTarget(e.target)) return;
+
+      // Controls outside the tour card keep their own key behavior; the
+      // card's own buttons still get Enter/Space.
+      const cardTarget =
+        e.target instanceof Element && cardRef.current?.contains(e.target)
+          ? e.target
+          : null;
+      if (isInteractiveTarget(e.target) && !cardTarget) return;
+      if ((e.key === "Enter" || e.key === " ") && cardTarget?.closest("button"))
+        return;
+
       if (e.key === "Escape") {
         e.stopImmediatePropagation();
         dismiss();
@@ -165,10 +181,11 @@ export function TourOverlay() {
         fileName: "demo.pdf",
         totalPages: info.pageCount,
         fileSizeBytes: info.fileSizeBytes,
+        isTemporaryCopy: false,
       });
       setPhase("selecting");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load demo PDF");
+      setError(ipcErrorMessage(err, "Failed to load demo PDF"));
     } finally {
       setLoadingDemo(false);
     }
@@ -225,6 +242,7 @@ export function TourOverlay() {
 
           {/* Tooltip */}
           <div
+            ref={cardRef}
             className="fixed z-[9002] pointer-events-auto"
             style={{
               top: pos.top,

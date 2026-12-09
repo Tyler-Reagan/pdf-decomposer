@@ -1,6 +1,12 @@
 import { useRef, useState, useCallback, useEffect } from "react";
 import { useShallow } from "zustand/shallow";
-import { usePdfStore } from "../../store/usePdfStore";
+import {
+  usePdfStore,
+  selectHasUnsavedPageEdits,
+} from "../../store/usePdfStore";
+import { confirmDiscardWork } from "../../lib/confirmDiscardWork";
+import { isInteractiveTarget, isTypingTarget } from "../../lib/keyboard";
+import { useClickOutside } from "../../lib/useClickOutside";
 import { PageNode } from "./PageNode";
 import { GroupPanel } from "./GroupPanel";
 import { FloatingActionBar } from "./FloatingActionBar";
@@ -12,6 +18,7 @@ import { Button } from "../../components/Button";
 import { PdfPreview } from "../../components/PdfPreview";
 import { useSplitPaneResize } from "../../lib/useSplitPaneResize";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ipcErrorMessage } from "../../lib/ipcError";
 import type { SavePdfParams } from "../../../../shared/types";
 
 const NODE_GRID_FLEX_DEFAULT = 0.35;
@@ -27,14 +34,19 @@ export function PageSelector() {
     redoStack,
     rotatePage,
     deletePage,
+    rotatePages,
+    deletePages,
     undo,
     redo,
     commitSave,
+    setLoadedPdfPath,
     selectedPageIndices,
     setSelectedPageIndices,
     clearSelection,
     groups,
     setPhase,
+    reset,
+    dirty,
   } = usePdfStore(
     useShallow((s) => ({
       loadedPdf: s.loadedPdf,
@@ -43,14 +55,19 @@ export function PageSelector() {
       redoStack: s.redoStack,
       rotatePage: s.rotatePage,
       deletePage: s.deletePage,
+      rotatePages: s.rotatePages,
+      deletePages: s.deletePages,
       undo: s.undo,
       redo: s.redo,
       commitSave: s.commitSave,
+      setLoadedPdfPath: s.setLoadedPdfPath,
       selectedPageIndices: s.selectedPageIndices,
       setSelectedPageIndices: s.setSelectedPageIndices,
       clearSelection: s.clearSelection,
       groups: s.groups,
       setPhase: s.setPhase,
+      reset: s.reset,
+      dirty: selectHasUnsavedPageEdits(s),
     })),
   );
 
@@ -134,6 +151,15 @@ export function PageSelector() {
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent, pageIndex: number) => {
+      // Only the primary button selects/lassos; right-click keeps the
+      // selection for the context menu.
+      if (e.button !== 0) return;
+      // preventDefault below stops the click from moving focus, so drop it
+      // from whatever control had it; otherwise that control keeps owning
+      // Enter/arrows/Delete and the grid shortcuts never fire.
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
       e.preventDefault();
 
       if (e.shiftKey && lastClickIndexRef.current !== null) {
@@ -294,63 +320,96 @@ export function PageSelector() {
   // Hooks must always run; bail out after they're declared.
   const totalPages = pages.length;
 
-  // undoStack is pushed on every rotate/delete and cleared on load/commitSave,
-  // so its length already *is* "edits pending since the last save" — no need
-  // to separately compare page counts or scan rotations. A rotate immediately
-  // followed by its inverse will still read as dirty until saved/undone; that's
-  // intentional (fail toward "ask to save" rather than get stuck un-dirty).
-  const dirty = undoStack.length > 0;
   const canUndo = undoStack.length > 0;
   const canRedo = redoStack.length > 0;
   const rotatedCount = pages.filter((p) => p.rotation !== 0).length;
   const deletedCount = (loadedPdf?.totalPages ?? 0) - pages.length;
 
+  const selectedPageIds = useCallback(
+    () =>
+      [...selectedPageIndices]
+        .map((position) => pages[position]?.pageId)
+        .filter((id): id is string => Boolean(id)),
+    [selectedPageIndices, pages],
+  );
+
   const rotateSelection = useCallback(
-    (direction: "cw" | "ccw") => {
-      for (const position of selectedPageIndices) {
-        const pageId = pages[position]?.pageId;
-        if (pageId) rotatePage(pageId, direction);
-      }
-    },
-    [selectedPageIndices, pages, rotatePage],
+    (direction: "cw" | "ccw") => rotatePages(selectedPageIds(), direction),
+    [selectedPageIds, rotatePages],
   );
 
   const deleteSelection = useCallback(() => {
-    const pageIds = [...selectedPageIndices]
-      .map((position) => pages[position]?.pageId)
-      .filter((id): id is string => Boolean(id));
-    for (const pageId of pageIds) deletePage(pageId);
+    deletePages(selectedPageIds());
     clearSelection();
-  }, [selectedPageIndices, pages, deletePage, clearSelection]);
+  }, [selectedPageIds, deletePages, clearSelection]);
 
   const canDeleteSelection = pages.length - selectedPageIndices.size >= 1;
+
+  const savedFlashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (savedFlashTimer.current) clearTimeout(savedFlashTimer.current);
+    },
+    [],
+  );
 
   const runSave = useCallback(async () => {
     if (!loadedPdf) return;
     setSaving(true);
     setSaveError(null);
-    const params: SavePdfParams = {
-      sourcePath: loadedPdf.filePath,
-      pages: pages.map((p) => ({
-        originalIndex: p.originalIndex,
-        rotationDelta: p.rotation,
-      })),
-    };
-    const result = await window.electronAPI.savePdf(params);
-    setSaving(false);
-    if (result.success) {
+    // immer replaces `pages` on every edit, so this identity is a cheap way to
+    // notice a change that slipped in while the save was awaiting disk I/O.
+    const pagesAtCapture = pages;
+    try {
+      const params: SavePdfParams = {
+        sourcePath: loadedPdf.filePath,
+        pages: pages.map((p) => ({
+          originalIndex: p.originalIndex,
+          rotationDelta: p.rotation,
+        })),
+      };
+      const result = await window.electronAPI.savePdf(params);
+      if (result.canceled) return;
+      if (!result.success) {
+        setSaveError(result.error ?? "Failed to save the PDF.");
+        return;
+      }
+      if (usePdfStore.getState().pages !== pagesAtCapture) {
+        setSaveError(
+          "The PDF changed while it was saving. Save again to keep your latest edits.",
+        );
+        return;
+      }
+      // Save As (temp copy) wrote somewhere new: from now on that file is
+      // the document, and later saves go to it in place.
+      if (result.savedPath && result.savedPath !== loadedPdf.filePath) {
+        setLoadedPdfPath(
+          result.savedPath,
+          result.savedPath.replace(/\\/g, "/").split("/").pop() ??
+            result.savedPath,
+          result.savedSizeBytes,
+        );
+      }
       commitSave();
       setSavedFlash(true);
-      setTimeout(() => setSavedFlash(false), 1600);
-    } else {
-      setSaveError(result.error ?? "Failed to save the PDF.");
+      if (savedFlashTimer.current) clearTimeout(savedFlashTimer.current);
+      savedFlashTimer.current = setTimeout(() => setSavedFlash(false), 1600);
+    } catch (err) {
+      setSaveError(ipcErrorMessage(err, "Failed to save the PDF."));
+    } finally {
+      setSaving(false);
     }
-  }, [loadedPdf, pages, commitSave]);
+  }, [loadedPdf, pages, commitSave, setLoadedPdfPath]);
 
+  const isTemporaryCopy = loadedPdf?.isTemporaryCopy ?? false;
+
+  // A temp copy goes through the native Save As dialog, which is its own
+  // confirmation and never touches the original.
   const handleSaveClick = useCallback(() => {
     setShowSaveGate(false);
-    setConfirmSaveOpen(true);
-  }, []);
+    if (isTemporaryCopy) void runSave();
+    else setConfirmSaveOpen(true);
+  }, [isTemporaryCopy, runSave]);
 
   const handleConfirmSave = useCallback(() => {
     setConfirmSaveOpen(false);
@@ -380,11 +439,8 @@ export function PageSelector() {
   // chain correctly instead of stalling on the React render cycle.
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      )
-        return;
+      // Arrows on a focused control/field/dialog are that element's.
+      if (isInteractiveTarget(e.target)) return;
 
       const cur = cursorRef.current;
       let next = cur;
@@ -424,6 +480,50 @@ export function PageSelector() {
     return () => window.removeEventListener("keydown", handler);
   }, [totalPages, setSelectedPageIndices]);
 
+  const saveGateRef = useRef<HTMLDivElement>(null);
+  const closeSaveGate = useCallback(() => setShowSaveGate(false), []);
+  useClickOutside(saveGateRef, closeSaveGate, showSaveGate);
+  // A save that completes (or undoing back to clean) closes the gate.
+  useEffect(() => {
+    if (!dirty) setShowSaveGate(false);
+  }, [dirty]);
+  useEffect(() => {
+    if (!showSaveGate) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape") return;
+      // Capture phase + stopImmediatePropagation: closing the popover
+      // shouldn't also clear the page selection.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setShowSaveGate(false);
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", onKey, { capture: true });
+  }, [showSaveGate]);
+
+  // Cmd/Ctrl+Z undoes and Shift+Cmd/Ctrl+Z or Ctrl+Y redoes the last edit
+  // (pages, groups, meta groups). Text fields keep their own native undo.
+  useEffect(() => {
+    const handler = (e: KeyboardEvent): void => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      // An open modal owns undo/redo (e.g. its own text field or buttons).
+      if (document.querySelector('[aria-modal="true"]')) return;
+      if (saving) return;
+      if (isTypingTarget(e.target)) return;
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if ((key === "z" && e.shiftKey) || (key === "y" && e.ctrlKey)) {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [undo, redo, saving]);
+
   if (!loadedPdf) return null;
 
   return (
@@ -432,8 +532,8 @@ export function PageSelector() {
       <div className="flex items-center px-6 py-4 border-b border-bdr-hi flex-shrink-0 gap-4">
         <button
           onClick={() => {
-            clearSelection();
-            setPhase("drop");
+            if (!confirmDiscardWork()) return;
+            reset();
           }}
           className="text-ink-3 hover:text-ink-2 transition-colors cursor-pointer"
           title="Back"
@@ -448,7 +548,10 @@ export function PageSelector() {
           <p className="text-ink-3 text-sm">{totalPages} pages</p>
         </div>
 
-        <div className="flex items-center gap-3 flex-shrink-0 relative">
+        <div
+          ref={saveGateRef}
+          className="flex items-center gap-3 flex-shrink-0 relative"
+        >
           {selectedPageIndices.size > 0 && (
             <span className="text-ink-3 text-sm">
               {selectedPageIndices.size} selected
@@ -457,10 +560,14 @@ export function PageSelector() {
           <Button
             variant="primary"
             // Never natively `disabled` while dirty — a disabled element
-            // suppresses click/hover entirely, and the gate popover (#8)
-            // needs both to fire. Disable natively only for the unrelated
-            // "no groups assigned yet" case.
+            // suppresses clicks, and clicking is what opens the gate
+            // popover (#8); aria-disabled tells assistive tech instead.
+            // Disable natively only for the unrelated "no groups assigned
+            // yet" case.
             disabled={!dirty && !canContinue}
+            aria-disabled={dirty ? true : undefined}
+            aria-expanded={dirty ? showSaveGate : undefined}
+            aria-haspopup={dirty ? "dialog" : undefined}
             onClick={() => {
               if (dirty) {
                 setShowSaveGate((v) => !v);
@@ -468,10 +575,6 @@ export function PageSelector() {
               }
               if (canContinue) setPhase("configuring");
             }}
-            onMouseEnter={() => {
-              if (dirty) setShowSaveGate(true);
-            }}
-            onMouseLeave={() => setShowSaveGate(false)}
             style={dirty ? { opacity: 0.4, cursor: "not-allowed" } : undefined}
             data-tour="configure-output-btn"
           >
@@ -554,6 +657,7 @@ export function PageSelector() {
             dirty={dirty}
             saving={saving}
             savedFlash={savedFlash}
+            saveAs={isTemporaryCopy}
             onRotateSelection={rotateSelection}
             onDeleteSelection={deleteSelection}
             onUndo={undo}
@@ -584,13 +688,14 @@ export function PageSelector() {
                   isFocused={position === webviewPage}
                   onMouseDown={handleMouseDown}
                   onMouseEnter={handleMouseEnter}
-                  onContextMenu={(e, pos) =>
+                  onContextMenu={(e, pos) => {
+                    if (saving) return;
                     setContextMenu({
                       pageId: pages[pos].pageId,
                       x: e.clientX,
                       y: e.clientY,
-                    })
-                  }
+                    });
+                  }}
                   nodeRef={getNodeRef(position)}
                 />
               ))}
@@ -611,6 +716,7 @@ export function PageSelector() {
 
           <FloatingActionBar
             visible={selectedPageIndices.size > 0 && !isLassoing}
+            disabled={saving}
           />
 
           {contextMenu && (
@@ -618,10 +724,12 @@ export function PageSelector() {
               x={contextMenu.x}
               y={contextMenu.y}
               canDelete={pages.length > 1}
-              onRotate={(direction) =>
-                rotatePage(contextMenu.pageId, direction)
-              }
-              onDelete={() => deletePage(contextMenu.pageId)}
+              onRotate={(direction) => {
+                if (!saving) rotatePage(contextMenu.pageId, direction);
+              }}
+              onDelete={() => {
+                if (!saving) deletePage(contextMenu.pageId);
+              }}
               onClose={() => setContextMenu(null)}
             />
           )}

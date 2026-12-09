@@ -1,29 +1,52 @@
 import { PDFDocument, degrees } from "pdf-lib";
 import { promises as fs } from "fs";
-import * as path from "path";
 import type { SavePdfParams, SavePdfResult } from "../../shared/types";
+import { assertSafePdfPath, writeFileAtomic } from "./fs-atomic";
 
-function assertSafePdfPath(filePath: string, label: string): void {
-  if (filePath.includes("\0")) throw new Error(`Invalid ${label}`);
-  if (path.extname(filePath).toLowerCase() !== ".pdf") {
-    throw new Error(`${label} must be a .pdf file`);
-  }
-}
+const ROTATION_DELTAS = new Set([0, 90, 180, 270]);
 
 function isFileBusyError(err: unknown): boolean {
   const code = (err as NodeJS.ErrnoException)?.code;
   return code === "EBUSY" || code === "EPERM" || code === "EACCES";
 }
 
-export async function savePdf(params: SavePdfParams): Promise<SavePdfResult> {
+function assertValidPages(pages: unknown, pageCount: number): void {
+  if (!Array.isArray(pages) || pages.length === 0) {
+    throw new Error("Nothing to save: the PDF must keep at least one page");
+  }
+  for (const p of pages) {
+    const { originalIndex, rotationDelta } = (p ?? {}) as Record<
+      string,
+      unknown
+    >;
+    if (
+      !Number.isInteger(originalIndex) ||
+      (originalIndex as number) < 0 ||
+      (originalIndex as number) >= pageCount
+    ) {
+      throw new Error("Invalid page index");
+    }
+    if (!ROTATION_DELTAS.has(rotationDelta as number)) {
+      throw new Error("Invalid page rotation");
+    }
+  }
+}
+
+// Writes the source PDF's pages, reordered/rotated per `params.pages`, to
+// `destPath` (the source itself by default, i.e. save in place). Atomic.
+export async function savePdf(
+  params: SavePdfParams,
+  destPath: string = params.sourcePath,
+): Promise<SavePdfResult> {
   const { sourcePath, pages } = params;
-  let tempPath: string | undefined;
 
   try {
     assertSafePdfPath(sourcePath, "source path");
+    assertSafePdfPath(destPath, "destination path");
 
     const sourceBytes = await fs.readFile(sourcePath);
     const sourcePdf = await PDFDocument.load(sourceBytes);
+    assertValidPages(pages, sourcePdf.getPageCount());
 
     const outPdf = await PDFDocument.create();
     const copied = await outPdf.copyPages(
@@ -37,20 +60,13 @@ export async function savePdf(params: SavePdfParams): Promise<SavePdfResult> {
       outPdf.addPage(page);
     });
 
-    const outBytes = await outPdf.save();
+    // Update a symlink's target rather than replacing the link itself.
+    const writePath = await fs.realpath(destPath).catch(() => destPath);
+    await writeFileAtomic(writePath, await outPdf.save());
 
-    const dir = path.dirname(sourcePath);
-    const random = Math.random().toString(36).slice(2);
-    tempPath = path.join(dir, `${path.basename(sourcePath)}.tmp-${random}`);
-    await fs.writeFile(tempPath, outBytes);
-    await fs.rename(tempPath, sourcePath);
-    tempPath = undefined;
-
-    return { success: true };
+    const savedSizeBytes = (await fs.stat(writePath)).size;
+    return { success: true, savedPath: destPath, savedSizeBytes };
   } catch (err) {
-    if (tempPath) {
-      await fs.unlink(tempPath).catch(() => {});
-    }
     if (isFileBusyError(err)) {
       return {
         success: false,

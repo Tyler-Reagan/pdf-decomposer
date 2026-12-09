@@ -28,7 +28,7 @@ export const TOUR_STEPS: TourStep[] = [
     title: "Select pages",
     description:
       "Click thumbnails to select pages. Hold Shift to extend a range, Ctrl/Cmd to toggle individuals, or drag to lasso many at once.",
-    hint: "Try selecting a few pages now — they'll highlight in indigo when selected.",
+    hint: "Try selecting a few pages now — they'll get a highlight when selected.",
     placement: "left",
   },
   {
@@ -36,7 +36,7 @@ export const TOUR_STEPS: TourStep[] = [
     title: "Assign to a group",
     description:
       "Selected pages appear here. Create a new output group or assign to an existing one — each group becomes a separate PDF file.",
-    hint: "Select some pages above, then click 'New Group' in this bar to assign them.",
+    hint: "Select some pages above, then click 'New Output File' in this bar to assign them.",
     placement: "top",
   },
   {

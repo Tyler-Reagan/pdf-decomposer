@@ -1,12 +1,12 @@
 import { create } from "zustand";
 import { immer } from "zustand/middleware/immer";
-import { enableMapSet } from "immer";
+import { enableMapSet, type Draft } from "immer";
 import type {
   AppPhase,
   LoadedPdf,
   PageGroup,
   PageState,
-  PageEditSnapshot,
+  HistorySnapshot,
   OutputFile,
   MetaGroup,
 } from "../types/pdf";
@@ -20,6 +20,11 @@ const nextGroupId = (): string => `group-${++groupIdCounter}`;
 let metaGroupIdCounter = 0;
 const nextMetaGroupId = (): string => `meta-group-${++metaGroupIdCounter}`;
 
+const MAX_UNDO = 100;
+// Consecutive edits sharing a coalesce key within this window become one
+// undo entry (e.g. dragging the color picker fires a change per frame).
+const COALESCE_WINDOW_MS = 1000;
+
 interface PdfStore {
   // Phase
   phase: AppPhase;
@@ -28,17 +33,28 @@ interface PdfStore {
   // Loaded PDF
   loadedPdf: LoadedPdf | null;
   setLoadedPdf: (pdf: LoadedPdf) => void;
+  // After Save As: the document now lives at `filePath` (a real file).
+  setLoadedPdfPath: (
+    filePath: string,
+    fileName: string,
+    fileSizeBytes?: number,
+  ) => void;
 
   // Pending page edits (rotate/delete), see #5
   pages: PageState[];
-  undoStack: PageEditSnapshot[];
-  redoStack: PageEditSnapshot[];
   reloadToken: number; // bumped on successful save so renderers reload the file
+  rotatePages: (pageIds: string[], direction: "cw" | "ccw") => void;
+  deletePages: (pageIds: string[]) => void;
   rotatePage: (pageId: string, direction: "cw" | "ccw") => void;
   deletePage: (pageId: string) => void;
+  commitSave: () => void;
+
+  // Undo/redo: one history for every edit (pages, groups, meta groups).
+  undoStack: HistorySnapshot[];
+  redoStack: HistorySnapshot[];
+  historyCoalesce: { key: string; at: number } | null;
   undo: () => void;
   redo: () => void;
-  commitSave: () => void;
 
   // Page selection
   selectedPageIndices: Set<number>;
@@ -49,10 +65,14 @@ interface PdfStore {
   // Groups
   groups: PageGroup[];
   addGroup: (name?: string) => PageGroup;
+  // New group holding `pageIndices` (moved out of other groups): one edit.
+  createGroupFromPages: (pageIndices: number[]) => PageGroup;
   removeGroup: (id: string) => void;
   updateGroup: (id: string, updates: Partial<Omit<PageGroup, "id">>) => void;
   assignPagesToGroup: (groupId: string, pageIndices: number[]) => void;
   unassignPages: (pageIndices: number[]) => void;
+  // Unassign pages and delete groups this leaves empty: one edit.
+  removePagesFromGroups: (pageIndices: number[]) => void;
   getGroupForPage: (pageIndex: number) => PageGroup | undefined;
 
   // Meta groups
@@ -97,12 +117,24 @@ interface PdfStore {
   reset: () => void;
 }
 
+type StoreState = Pick<
+  PdfStore,
+  | "pages"
+  | "groups"
+  | "metaGroups"
+  | "selectedPageIndices"
+  | "undoStack"
+  | "redoStack"
+  | "historyCoalesce"
+>;
+
 const initialState = {
   phase: "drop" as AppPhase,
   loadedPdf: null,
   pages: [] as PageState[],
-  undoStack: [] as PageEditSnapshot[],
-  redoStack: [] as PageEditSnapshot[],
+  undoStack: [] as HistorySnapshot[],
+  redoStack: [] as HistorySnapshot[],
+  historyCoalesce: null,
   reloadToken: 0,
   selectedPageIndices: new Set<number>(),
   groups: [],
@@ -117,6 +149,111 @@ const initialState = {
   tourActive: false,
   tourStepIndex: 0,
 };
+
+function snapshot(s: Draft<StoreState>): HistorySnapshot {
+  return {
+    pages: s.pages.map((p) => ({ ...p })),
+    groups: s.groups.map((g) => ({ ...g, pageIndices: [...g.pageIndices] })),
+    metaGroups: s.metaGroups.map((mg) => ({ ...mg })),
+    selectedPageIndices: new Set(s.selectedPageIndices),
+  };
+}
+
+function restore(s: Draft<StoreState>, snap: HistorySnapshot): void {
+  s.pages = snap.pages;
+  s.groups = snap.groups;
+  s.metaGroups = snap.metaGroups;
+  s.selectedPageIndices = snap.selectedPageIndices;
+}
+
+// Record the current state as an undo point before an edit. With a
+// `coalesceKey`, a run of edits sharing that key (each within
+// COALESCE_WINDOW_MS of the last) records only the first.
+function pushHistory(s: Draft<StoreState>, coalesceKey?: string): void {
+  const now = Date.now();
+  const prev = s.historyCoalesce;
+  if (
+    coalesceKey !== undefined &&
+    prev !== null &&
+    prev.key === coalesceKey &&
+    now - prev.at <= COALESCE_WINDOW_MS &&
+    s.undoStack.length > 0
+  ) {
+    s.historyCoalesce = { key: coalesceKey, at: now };
+    return;
+  }
+  s.undoStack.push(snapshot(s));
+  if (s.undoStack.length > MAX_UNDO) {
+    s.undoStack.splice(0, s.undoStack.length - MAX_UNDO);
+  }
+  s.redoStack = [];
+  s.historyCoalesce =
+    coalesceKey !== undefined ? { key: coalesceKey, at: now } : null;
+}
+
+// A color-only update coalesces per target; anything else is its own entry.
+function colorCoalesceKey(
+  kind: string,
+  id: string,
+  updates: object,
+): string | undefined {
+  const keys = Object.keys(updates);
+  return keys.length === 1 && keys[0] === "color"
+    ? `${kind}-color:${id}`
+    : undefined;
+}
+
+// No-op edits must not record undo entries, or Cmd+Z appears to do nothing.
+function hasChanges<T extends object>(target: T, updates: Partial<T>): boolean {
+  return (Object.keys(updates) as (keyof T)[]).some(
+    (key) => target[key] !== updates[key],
+  );
+}
+
+function anyGroupHasPage(
+  groups: readonly PageGroup[],
+  pageIndices: Set<number>,
+): boolean {
+  return groups.some((g) => g.pageIndices.some((p) => pageIndices.has(p)));
+}
+
+function makeGroup(existingCount: number, name?: string): PageGroup {
+  return {
+    id: nextGroupId(),
+    name: name ?? `Output ${existingCount + 1}`,
+    color: GROUP_COLORS[existingCount % GROUP_COLORS.length],
+    pageIndices: [],
+    metaGroupId: null,
+  };
+}
+
+function normalizeRotation(r: number): 0 | 90 | 180 | 270 {
+  return (((r % 360) + 360) % 360) as 0 | 90 | 180 | 270;
+}
+
+// True when `pages` differs from the file on disk: a page was deleted,
+// reordered, or has a net rotation. Group edits don't count (they aren't
+// written back to the PDF). A rotate followed by its inverse is clean.
+export function selectHasUnsavedPageEdits(
+  s: Pick<PdfStore, "loadedPdf" | "pages">,
+): boolean {
+  return (
+    s.loadedPdf != null &&
+    (s.pages.length !== s.loadedPdf.totalPages ||
+      s.pages.some((p, i) => p.originalIndex !== i || p.rotation !== 0))
+  );
+}
+
+// Anything leaving the page selector would throw away: unsaved page edits
+// or pages assigned to output groups.
+export function selectHasUnsavedWork(
+  s: Pick<PdfStore, "loadedPdf" | "pages" | "groups">,
+): boolean {
+  return (
+    selectHasUnsavedPageEdits(s) ||
+    s.groups.some((g) => g.pageIndices.length > 0)
+  );
+}
 
 export const usePdfStore = create<PdfStore>()(
   immer((set, get) => ({
@@ -137,98 +274,96 @@ export const usePdfStore = create<PdfStore>()(
         }));
         s.undoStack = [];
         s.redoStack = [];
+        s.historyCoalesce = null;
         s.groups = [];
         s.metaGroups = [];
         s.selectedPageIndices = new Set();
         s.outputFiles = [];
         s.saveDirectory = "";
+        // Leftovers from a previous file's run.
+        s.errorMessage = "";
+        s.outputFilePaths = [];
+        s.processingProgress = 0;
+        s.processingCurrent = 0;
+        s.processingTotal = 0;
       }),
 
-    rotatePage: (pageId, direction) =>
+    setLoadedPdfPath: (filePath, fileName, fileSizeBytes) =>
       set((s) => {
-        const page = s.pages.find((p) => p.pageId === pageId);
-        if (!page) return;
-        s.undoStack.push({
-          pages: s.pages.map((p) => ({ ...p })),
-          groups: s.groups.map((g) => ({
-            ...g,
-            pageIndices: [...g.pageIndices],
-          })),
-          selectedPageIndices: new Set(s.selectedPageIndices),
-        });
-        s.redoStack = [];
+        if (!s.loadedPdf) return;
+        s.loadedPdf.filePath = filePath;
+        s.loadedPdf.fileName = fileName;
+        s.loadedPdf.isTemporaryCopy = false;
+        if (typeof fileSizeBytes === "number") {
+          s.loadedPdf.fileSizeBytes = fileSizeBytes;
+        }
+      }),
+
+    rotatePages: (pageIds, direction) =>
+      set((s) => {
+        const ids = new Set(pageIds);
+        const targets = s.pages.filter((p) => ids.has(p.pageId));
+        if (targets.length === 0) return;
+        pushHistory(s);
         const delta = direction === "cw" ? 90 : -90;
-        page.rotation = ((((page.rotation + delta) % 360) + 360) % 360) as
-          | 0
-          | 90
-          | 180
-          | 270;
+        for (const page of targets) {
+          page.rotation = normalizeRotation(page.rotation + delta);
+        }
       }),
 
-    deletePage: (pageId) =>
+    deletePages: (pageIds) =>
       set((s) => {
-        if (s.pages.length <= 1) return;
-        const position = s.pages.findIndex((p) => p.pageId === pageId);
-        if (position === -1) return;
-
-        s.undoStack.push({
-          pages: s.pages.map((p) => ({ ...p })),
-          groups: s.groups.map((g) => ({
-            ...g,
-            pageIndices: [...g.pageIndices],
-          })),
-          selectedPageIndices: new Set(s.selectedPageIndices),
+        const ids = new Set(pageIds);
+        const removed = new Set<number>();
+        s.pages.forEach((p, i) => {
+          if (ids.has(p.pageId)) removed.add(i);
         });
-        s.redoStack = [];
+        // Nothing to do, or it would leave the PDF with no pages.
+        if (removed.size === 0 || s.pages.length - removed.size < 1) return;
 
-        s.pages.splice(position, 1);
+        pushHistory(s);
 
-        for (const g of s.groups) {
-          g.pageIndices = g.pageIndices
-            .filter((i) => i !== position)
-            .map((i) => (i > position ? i - 1 : i));
+        // Old position → new position, for everything that survives.
+        const remap = new Map<number, number>();
+        let next = 0;
+        for (let i = 0; i < s.pages.length; i++) {
+          if (!removed.has(i)) remap.set(i, next++);
         }
 
+        s.pages = s.pages.filter((_, i) => !removed.has(i));
+        for (const g of s.groups) {
+          g.pageIndices = g.pageIndices
+            .filter((i) => remap.has(i))
+            .map((i) => remap.get(i)!);
+        }
         const nextSelected = new Set<number>();
         for (const i of s.selectedPageIndices) {
-          if (i === position) continue;
-          nextSelected.add(i > position ? i - 1 : i);
+          const mapped = remap.get(i);
+          if (mapped !== undefined) nextSelected.add(mapped);
         }
         s.selectedPageIndices = nextSelected;
       }),
 
+    rotatePage: (pageId, direction) => get().rotatePages([pageId], direction),
+
+    deletePage: (pageId) => get().deletePages([pageId]),
+
     undo: () =>
       set((s) => {
-        const snapshot = s.undoStack.pop();
-        if (!snapshot) return;
-        s.redoStack.push({
-          pages: s.pages.map((p) => ({ ...p })),
-          groups: s.groups.map((g) => ({
-            ...g,
-            pageIndices: [...g.pageIndices],
-          })),
-          selectedPageIndices: new Set(s.selectedPageIndices),
-        });
-        s.pages = snapshot.pages;
-        s.groups = snapshot.groups;
-        s.selectedPageIndices = snapshot.selectedPageIndices;
+        const snap = s.undoStack.pop();
+        if (!snap) return;
+        s.redoStack.push(snapshot(s));
+        restore(s, snap);
+        s.historyCoalesce = null;
       }),
 
     redo: () =>
       set((s) => {
-        const snapshot = s.redoStack.pop();
-        if (!snapshot) return;
-        s.undoStack.push({
-          pages: s.pages.map((p) => ({ ...p })),
-          groups: s.groups.map((g) => ({
-            ...g,
-            pageIndices: [...g.pageIndices],
-          })),
-          selectedPageIndices: new Set(s.selectedPageIndices),
-        });
-        s.pages = snapshot.pages;
-        s.groups = snapshot.groups;
-        s.selectedPageIndices = snapshot.selectedPageIndices;
+        const snap = s.redoStack.pop();
+        if (!snap) return;
+        s.undoStack.push(snapshot(s));
+        restore(s, snap);
+        s.historyCoalesce = null;
       }),
 
     // A successful Save has just baked pending rotations/deletions into the
@@ -246,6 +381,7 @@ export const usePdfStore = create<PdfStore>()(
         if (s.loadedPdf) s.loadedPdf.totalPages = s.pages.length;
         s.undoStack = [];
         s.redoStack = [];
+        s.historyCoalesce = null;
         s.reloadToken += 1;
       }),
 
@@ -268,51 +404,91 @@ export const usePdfStore = create<PdfStore>()(
       }),
 
     addGroup: (name) => {
-      const existingCount = get().groups.length;
-      const color = GROUP_COLORS[existingCount % GROUP_COLORS.length];
-      const group: PageGroup = {
-        id: nextGroupId(),
-        name: name ?? `Output ${existingCount + 1}`,
-        color,
-        pageIndices: [],
-        metaGroupId: null,
-      };
+      const group = makeGroup(get().groups.length, name);
       set((s) => {
+        pushHistory(s);
         s.groups.push(group);
+      });
+      return group;
+    },
+
+    createGroupFromPages: (pageIndices) => {
+      const group = makeGroup(get().groups.length);
+      set((s) => {
+        pushHistory(s);
+        for (const g of s.groups) {
+          g.pageIndices = g.pageIndices.filter((p) => !pageIndices.includes(p));
+        }
+        s.groups.push({
+          ...group,
+          pageIndices: [...new Set(pageIndices)].sort((a, b) => a - b),
+        });
       });
       return group;
     },
 
     removeGroup: (id) =>
       set((s) => {
+        if (!s.groups.some((g) => g.id === id)) return;
+        pushHistory(s);
         s.groups = s.groups.filter((g) => g.id !== id);
       }),
 
     updateGroup: (id, updates) =>
       set((s) => {
         const g = s.groups.find((g) => g.id === id);
-        if (g) Object.assign(g, updates);
+        if (!g || !hasChanges(g, updates)) return;
+        pushHistory(s, colorCoalesceKey("group", id, updates));
+        Object.assign(g, updates);
       }),
 
     assignPagesToGroup: (groupId, pageIndices) =>
       set((s) => {
+        const target = s.groups.find((g) => g.id === groupId);
+        if (!target) return;
+        const ids = new Set(pageIndices);
+        const inOtherGroup = s.groups.some(
+          (g) => g.id !== groupId && g.pageIndices.some((p) => ids.has(p)),
+        );
+        const missingFromTarget = pageIndices.some(
+          (p) => !target.pageIndices.includes(p),
+        );
+        if (!inOtherGroup && !missingFromTarget) return;
+        pushHistory(s);
         // Remove pages from any existing groups first
         for (const g of s.groups) {
           g.pageIndices = g.pageIndices.filter((p) => !pageIndices.includes(p));
         }
-        // Add to target group
-        const target = s.groups.find((g) => g.id === groupId);
-        if (target) {
-          const combined = new Set([...target.pageIndices, ...pageIndices]);
-          target.pageIndices = [...combined].sort((a, b) => a - b);
-        }
+        const combined = new Set([...target.pageIndices, ...pageIndices]);
+        target.pageIndices = [...combined].sort((a, b) => a - b);
       }),
 
     unassignPages: (pageIndices) =>
       set((s) => {
+        if (!anyGroupHasPage(s.groups, new Set(pageIndices))) return;
+        pushHistory(s);
         for (const g of s.groups) {
           g.pageIndices = g.pageIndices.filter((p) => !pageIndices.includes(p));
         }
+      }),
+
+    removePagesFromGroups: (pageIndices) =>
+      set((s) => {
+        if (!anyGroupHasPage(s.groups, new Set(pageIndices))) return;
+        pushHistory(s);
+        const emptied = new Set(
+          s.groups
+            .filter(
+              (g) =>
+                g.pageIndices.length > 0 &&
+                g.pageIndices.every((p) => pageIndices.includes(p)),
+            )
+            .map((g) => g.id),
+        );
+        for (const g of s.groups) {
+          g.pageIndices = g.pageIndices.filter((p) => !pageIndices.includes(p));
+        }
+        s.groups = s.groups.filter((g) => !emptied.has(g.id));
       }),
 
     getGroupForPage: (pageIndex) => {
@@ -329,6 +505,7 @@ export const usePdfStore = create<PdfStore>()(
         color,
       };
       set((s) => {
+        pushHistory(s);
         s.metaGroups.push(metaGroup);
       });
       return metaGroup;
@@ -336,6 +513,8 @@ export const usePdfStore = create<PdfStore>()(
 
     removeMetaGroup: (id) =>
       set((s) => {
+        if (!s.metaGroups.some((mg) => mg.id === id)) return;
+        pushHistory(s);
         s.metaGroups = s.metaGroups.filter((mg) => mg.id !== id);
         // Unassign all groups from this meta group
         for (const g of s.groups) {
@@ -346,13 +525,17 @@ export const usePdfStore = create<PdfStore>()(
     updateMetaGroup: (id, updates) =>
       set((s) => {
         const mg = s.metaGroups.find((mg) => mg.id === id);
-        if (mg) Object.assign(mg, updates);
+        if (!mg || !hasChanges(mg, updates)) return;
+        pushHistory(s, colorCoalesceKey("meta-group", id, updates));
+        Object.assign(mg, updates);
       }),
 
     setGroupMetaGroup: (groupId, metaGroupId) =>
       set((s) => {
         const g = s.groups.find((g) => g.id === groupId);
-        if (g) g.metaGroupId = metaGroupId;
+        if (!g || g.metaGroupId === metaGroupId) return;
+        pushHistory(s);
+        g.metaGroupId = metaGroupId;
       }),
 
     setOutputFiles: (files) =>

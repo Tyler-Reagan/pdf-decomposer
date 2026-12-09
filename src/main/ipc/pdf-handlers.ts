@@ -1,22 +1,29 @@
-import { ipcMain, dialog, app } from "electron";
+import { app, shell } from "electron";
 import { promises as fs } from "fs";
-import * as path from "path";
-import { PDFDocument } from "pdf-lib";
-import { splitPdf } from "../utils/pdf-splitter";
+import { EncryptedPDFError, PDFDocument } from "pdf-lib";
+import { resolveOutputPath, splitPdf } from "../utils/pdf-splitter";
+import { exists } from "../utils/fs-atomic";
 import { savePdf } from "../utils/save-pdf";
-import type { SplitPdfParams, SavePdfParams } from "../../shared/types";
+import { runSavePdf } from "../utils/save-flow";
+import { findExistingOutputs } from "../utils/output-conflicts";
+import { originalTempCopyName } from "../utils/temp-files";
+import { handleTrusted } from "../security/ipc-guard";
+import { pathRegistry } from "../security/path-registry";
+import { showOpenDialogFor, showSaveDialogFor } from "./dialogs";
+import type {
+  SplitPdfParams,
+  SavePdfParams,
+  SavePdfResult,
+  PdfInfo,
+} from "../../shared/types";
 
-// Reject null bytes which can be used to truncate paths on some systems.
-function assertSafePath(filePath: string): void {
-  if (filePath.includes("\0")) {
-    throw new Error("Invalid file path");
-  }
-}
+const ENCRYPTED_MESSAGE =
+  "This PDF is password-protected. Remove the password in your PDF reader and try again.";
 
 export function registerPdfHandlers(): void {
   // Open file dialog
-  ipcMain.handle("open-pdf-dialog", async () => {
-    const result = await dialog.showOpenDialog({
+  handleTrusted("open-pdf-dialog", async (event) => {
+    const result = await showOpenDialogFor(event, {
       title: "Open PDF",
       filters: [{ name: "PDF Files", extensions: ["pdf"] }],
       properties: ["openFile"],
@@ -25,32 +32,39 @@ export function registerPdfHandlers(): void {
     if (result.canceled || result.filePaths.length === 0) {
       return null;
     }
-    return result.filePaths[0];
+    const filePath = result.filePaths[0];
+    pathRegistry.approveFile(filePath);
+    return filePath;
   });
 
-  // Get PDF info (page count, file size)
-  ipcMain.handle("get-pdf-info", async (_event, filePath: string) => {
-    assertSafePath(filePath);
-    try {
-      const bytes = await fs.readFile(filePath);
-      const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
-      return {
-        pageCount: pdf.getPageCount(),
-        fileSizeBytes: bytes.length,
-      };
-    } catch (err) {
-      throw new Error(
-        `Failed to read PDF: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  });
+  // Get PDF info (page count, file size). Encrypted PDFs are rejected here:
+  // pdf-lib can't reliably write them back out.
+  handleTrusted(
+    "get-pdf-info",
+    async (_event, filePath: string): Promise<PdfInfo> => {
+      pathRegistry.assertApprovedFile(filePath);
+      let pdf: PDFDocument;
+      let fileSizeBytes: number;
+      try {
+        fileSizeBytes = (await fs.stat(filePath)).size;
+        pdf = await PDFDocument.load(await fs.readFile(filePath));
+      } catch (err) {
+        if (err instanceof EncryptedPDFError)
+          throw new Error(ENCRYPTED_MESSAGE);
+        throw new Error(
+          `Failed to read PDF: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      if (pdf.isEncrypted) throw new Error(ENCRYPTED_MESSAGE);
+      return { pageCount: pdf.getPageCount(), fileSizeBytes };
+    },
+  );
 
   // Read raw PDF bytes (for renderer/worker)
-  ipcMain.handle("read-pdf-file", async (_event, filePath: string) => {
-    assertSafePath(filePath);
+  handleTrusted("read-pdf-file", async (_event, filePath: string) => {
+    pathRegistry.assertApprovedFile(filePath);
     try {
-      const bytes = await fs.readFile(filePath);
-      return bytes;
+      return new Uint8Array(await fs.readFile(filePath));
     } catch (err) {
       throw new Error(
         `Failed to read file: ${err instanceof Error ? err.message : String(err)}`,
@@ -58,44 +72,65 @@ export function registerPdfHandlers(): void {
     }
   });
 
-  // Store drag-dropped PDF bytes to a stable temp path and return it.
-  // Needed because files dragged from browsers/email clients live in an OS
-  // temp dir that gets deleted almost immediately after the drop event.
-  ipcMain.handle(
-    "store-pdf-data",
-    async (_event, data: Buffer, originalName: string) => {
-      const dir = path.join(app.getPath("temp"), "pdf-decomposer");
-      await fs.mkdir(dir, { recursive: true });
-      // Strip directory components and disallowed characters from the filename.
-      const safeName = path
-        .basename(originalName)
-        .replace(/[/\\<>:"|?*\0]/g, "_");
-      const dest = path.join(dir, safeName);
-      await fs.writeFile(dest, data);
-      return dest;
-    },
+  // Which of these outputs already exist on disk (to confirm replacing them).
+  handleTrusted("check-output-conflicts", (_event, targets) =>
+    findExistingOutputs(targets, {
+      resolveOutputPath,
+      assertApprovedOutput: (dir, outputPath) =>
+        pathRegistry.assertApprovedOutput(dir, outputPath),
+      fileExists: exists,
+    }),
   );
 
   // Split PDF
-  ipcMain.handle("split-pdf", async (_event, params: SplitPdfParams) => {
-    return splitPdf(params);
+  handleTrusted("split-pdf", async (event, params: SplitPdfParams) => {
+    pathRegistry.assertApprovedFile(params.sourcePath);
+    if (!Array.isArray(params.groups)) throw new Error("Invalid outputs");
+    for (const g of params.groups) {
+      pathRegistry.assertApprovedOutput(
+        g.outputDir,
+        resolveOutputPath(g.outputDir, g.baseName),
+      );
+    }
+    return splitPdf(
+      {
+        sourcePath: params.sourcePath,
+        groups: params.groups,
+        overwrite: params.overwrite === true,
+      },
+      { onProgress: (p) => event.sender.send("split-progress", p) },
+    );
   });
 
-  // Save pending rotate/delete edits back to the source file
-  ipcMain.handle("save-pdf", async (_event, params: SavePdfParams) => {
-    return savePdf(params);
-  });
+  // Save pending rotate/delete edits.
+  handleTrusted(
+    "save-pdf",
+    async (event, params: SavePdfParams): Promise<SavePdfResult> => {
+      pathRegistry.assertApprovedFile(params.sourcePath);
+      return runSavePdf(params, {
+        isTemporary: (p) => pathRegistry.isTemporary(p),
+        originalNameFor: originalTempCopyName,
+        documentsDir: app.getPath("documents"),
+        showSaveDialog: (options) => showSaveDialogFor(event, options),
+        savePdf,
+        approveFile: (p) => pathRegistry.approveFile(p),
+        fileExists: exists,
+      });
+    },
+  );
 
-  // Open path in Explorer/Finder — restricted to directories only.
-  ipcMain.handle("open-path", async (_event, pathToOpen: string) => {
-    assertSafePath(pathToOpen);
+  // Open a folder the user chose in Explorer/Finder. Only approved
+  // directories — which also stops this launching .app bundles or files.
+  handleTrusted("open-path", async (_event, pathToOpen: string) => {
+    if (!pathRegistry.isApprovedDir(pathToOpen)) {
+      throw new Error("Opening this location was not granted");
+    }
     const stat = await fs.stat(pathToOpen).catch(() => {
       throw new Error("Path does not exist");
     });
     if (!stat.isDirectory()) {
       throw new Error("Path is not a directory");
     }
-    const { shell } = await import("electron");
     await shell.openPath(pathToOpen);
   });
 }

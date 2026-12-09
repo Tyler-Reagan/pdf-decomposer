@@ -9,15 +9,21 @@ import { indicesToRangeString, formatBytes } from "../../types/pdf";
 import type { PageGroup } from "../../types/pdf";
 import { Button } from "../../components/Button";
 import type { OutputFile } from "../../types/pdf";
+import { ipcErrorMessage } from "../../lib/ipcError";
+import { ReplaceFilesModal } from "./ReplaceFilesModal";
+import {
+  findOutputConflicts,
+  hasOutputConflicts,
+  outputFileName,
+  previewOutputPath,
+  sanitizeOutputBaseName,
+} from "../../../../shared/filename";
+import type { SplitGroup } from "../../../../shared/types";
 
 // Split-screen flex constants (config panel relative to webview's flex:1)
 const CONFIG_PANEL_FLEX_DEFAULT = 1.0;
 const CONFIG_PANEL_FLEX_MIN = 0.3;
 const CONFIG_PANEL_FLEX_MAX = 4.0;
-
-function sanitizeFileName(name: string): string {
-  return name.replace(/[<>:"/\\|?*]/g, "_").trim();
-}
 
 export function OutputConfig() {
   const {
@@ -51,6 +57,11 @@ export function OutputConfig() {
   );
 
   const [isProcessing, setIsProcessing] = useState(false);
+  // Existing files awaiting a "Replace?" answer, with the split they block.
+  const [pendingReplace, setPendingReplace] = useState<{
+    existingPaths: string[];
+    groups: SplitGroup[];
+  } | null>(null);
 
   // ── per-groupId save directory ────────────────────────────────────────────
   const [outputDirs, setOutputDirs] = useState<Record<string, string>>({});
@@ -108,7 +119,7 @@ export function OutputConfig() {
       .filter((g) => g.pageIndices.length > 0)
       .map((g) => ({
         groupId: g.id,
-        outputFileName: sanitizeFileName(g.name),
+        outputFileName: sanitizeOutputBaseName(g.name),
         outputFilePath: "",
       }));
     setOutputFiles(initialFiles);
@@ -193,26 +204,22 @@ export function OutputConfig() {
     setSaveDirectory(dir);
   };
 
-  const handleStart = async () => {
+  const fileNameFor = (groupId: string): string =>
+    activeOutputFiles.find((f) => f.groupId === groupId)?.outputFileName ?? "";
+
+  const buildSplitGroups = (): SplitGroup[] =>
+    activeGroups.map((g) => ({
+      groupId: g.id,
+      outputDir: getEffectiveDir(g),
+      baseName: fileNameFor(g.id),
+      pageIndices: g.pageIndices,
+    }));
+
+  const runSplit = async (splitGroups: SplitGroup[], overwrite: boolean) => {
     if (!loadedPdf) return;
     setIsProcessing(true);
+    setOutputFilePaths([]);
     setPhase("processing");
-
-    const splitGroups = activeGroups.map((g) => {
-      const of_ = activeOutputFiles.find((f) => f.groupId === g.id)!;
-      const fileName = of_.outputFileName.endsWith(".pdf")
-        ? of_.outputFileName
-        : `${of_.outputFileName}.pdf`;
-      const dir = getEffectiveDir(g);
-      return {
-        groupId: g.id,
-        outputPath:
-          dir.replace(/[/\\]+$/, "") +
-          (dir.includes("\\") ? "\\" : "/") +
-          fileName,
-        pageIndices: g.pageIndices,
-      };
-    });
 
     let unsubscribe: (() => void) | null = null;
     try {
@@ -223,29 +230,93 @@ export function OutputConfig() {
       const result = await window.electronAPI.splitPdf({
         sourcePath: loadedPdf.filePath,
         groups: splitGroups,
+        overwrite,
       });
 
+      setOutputFilePaths(result.outputPaths);
       if (result.success) {
-        setOutputFilePaths(result.outputPaths);
         setPhase("complete");
       } else {
         setError(result.error ?? "Unknown error during split");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to split PDF");
+      setError(ipcErrorMessage(err, "Failed to split PDF"));
     } finally {
       unsubscribe?.();
       setIsProcessing(false);
     }
   };
 
-  const canStart =
-    activeGroups.length > 0 && activeGroups.every((g) => !!getEffectiveDir(g));
+  // Ask before replacing files already on disk; only then split with
+  // overwrite on.
+  const handleStart = async () => {
+    if (!loadedPdf) return;
+    const splitGroups = buildSplitGroups();
+    setIsProcessing(true);
+    let existingPaths: string[];
+    try {
+      existingPaths = await window.electronAPI.checkOutputConflicts(
+        splitGroups.map((g) => ({
+          outputDir: g.outputDir,
+          baseName: g.baseName,
+        })),
+      );
+    } catch (err) {
+      setIsProcessing(false);
+      setError(ipcErrorMessage(err, "Failed to check the output folders"));
+      return;
+    }
+    setIsProcessing(false);
+    if (existingPaths.length > 0) {
+      setPendingReplace({ existingPaths, groups: splitGroups });
+      return;
+    }
+    await runSplit(splitGroups, false);
+  };
 
-  if (!loadedPdf) {
-    setPhase("drop");
-    return null;
-  }
+  const handleCancelReplace = useCallback(() => setPendingReplace(null), []);
+
+  const handleConfirmReplace = () => {
+    if (!pendingReplace) return;
+    const { groups: splitGroups } = pendingReplace;
+    setPendingReplace(null);
+    void runSplit(splitGroups, true);
+  };
+
+  // Mirror of main's checks, so problems show on the cards instead of
+  // failing the split.
+  const conflicts = findOutputConflicts(
+    activeGroups.map((g) => ({
+      groupId: g.id,
+      dir: getEffectiveDir(g),
+      base: sanitizeOutputBaseName(fileNameFor(g.id)),
+    })),
+    loadedPdf?.filePath ?? "",
+  );
+
+  const problemFor = (group: PageGroup): string | undefined => {
+    if (conflicts.empty.includes(group.id)) return "Enter a file name";
+    if (conflicts.matchesSource.includes(group.id)) {
+      return "This would overwrite the PDF you're splitting";
+    }
+    if (conflicts.duplicates.includes(group.id)) {
+      const base = sanitizeOutputBaseName(fileNameFor(group.id));
+      return `Two outputs are named '${outputFileName(base)}' in the same folder`;
+    }
+    return undefined;
+  };
+
+  const canStart =
+    activeGroups.length > 0 &&
+    activeGroups.every((g) => !!getEffectiveDir(g)) &&
+    !hasOutputConflicts(conflicts);
+
+  // Not during render: setting store state while rendering is not allowed.
+  useEffect(() => {
+    if (!loadedPdf) setPhase("drop");
+  }, [loadedPdf, setPhase]);
+
+  if (!loadedPdf) return null;
 
   const standaloneGroups = activeGroups.filter((g) => !g.metaGroupId);
 
@@ -431,6 +502,7 @@ export function OutputConfig() {
                             outputDirs={outputDirs}
                             dirOverrides={dirOverrides}
                             applyDirToAll={mgState.applyToAll}
+                            problem={problemFor(group)}
                             onUpdateFileName={(val) =>
                               updateOutputFile(group.id, {
                                 outputFileName: val,
@@ -512,6 +584,7 @@ export function OutputConfig() {
                         outputDirs={outputDirs}
                         dirOverrides={dirOverrides}
                         applyDirToAll={applyDirToAll}
+                        problem={problemFor(group)}
                         onUpdateFileName={(val) =>
                           updateOutputFile(group.id, { outputFileName: val })
                         }
@@ -574,6 +647,14 @@ export function OutputConfig() {
           </div>
         </div>
       </div>
+
+      {pendingReplace && (
+        <ReplaceFilesModal
+          existingPaths={pendingReplace.existingPaths}
+          onCancel={handleCancelReplace}
+          onConfirm={handleConfirmReplace}
+        />
+      )}
     </div>
   );
 }
@@ -587,6 +668,7 @@ interface GroupOutputCardProps {
   outputDirs: Record<string, string>;
   dirOverrides: Set<string>;
   applyDirToAll: boolean;
+  problem?: string; // naming conflict to show under the card
   onUpdateFileName: (val: string) => void;
   onChooseDir: () => void;
   onToggleDirOverride: () => void;
@@ -600,6 +682,7 @@ function GroupOutputCard({
   outputDirs,
   dirOverrides,
   applyDirToAll,
+  problem,
   onUpdateFileName,
   onChooseDir,
   onToggleDirOverride,
@@ -634,6 +717,15 @@ function GroupOutputCard({
           type="text"
           value={outputFile.outputFileName}
           onChange={(e) => onUpdateFileName(e.target.value)}
+          // Sanitize once the name is committed, not per keystroke, so
+          // typing isn't fought mid-word.
+          onBlur={(e) =>
+            onUpdateFileName(sanitizeOutputBaseName(e.target.value))
+          }
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+          aria-invalid={problem ? true : undefined}
           className="flex-1 bg-ctrl border border-bdr text-ink-1 text-sm rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-acc focus:border-transparent min-w-0 font-mono"
           placeholder="output-filename"
         />
@@ -678,7 +770,16 @@ function GroupOutputCard({
       {/* Full path preview */}
       {effectiveDir && (
         <div className="mt-1.5 text-ink-4 text-xs font-mono truncate">
-          {effectiveDir}/{outputFile.outputFileName || "…"}.pdf
+          {previewOutputPath(
+            effectiveDir,
+            sanitizeOutputBaseName(outputFile.outputFileName) || "…",
+          )}
+        </div>
+      )}
+
+      {problem && (
+        <div role="alert" className="mt-1.5 text-red-500 text-xs">
+          {problem}
         </div>
       )}
     </div>

@@ -6,7 +6,7 @@ export type AppPhase =
   | "complete"
   | "error";
 
-export const PHASE_SEQUENCE = [
+const PHASE_SEQUENCE = [
   "drop",
   "selecting",
   "configuring",
@@ -23,6 +23,9 @@ export interface LoadedPdf {
   fileName: string;
   totalPages: number;
   fileSizeBytes: number;
+  // A private temp copy of a file dropped from a browser/email: Save becomes
+  // Save As so edits never land in a temp dir.
+  isTemporaryCopy: boolean;
 }
 
 export interface MetaGroup {
@@ -51,9 +54,11 @@ export interface PageState {
   rotation: 0 | 90 | 180 | 270; // delta on top of the source page's existing rotation
 }
 
-export interface PageEditSnapshot {
+// One undo/redo entry: everything an edit in the page selector can change.
+export interface HistorySnapshot {
   pages: PageState[];
   groups: PageGroup[];
+  metaGroups: MetaGroup[];
   selectedPageIndices: Set<number>;
 }
 

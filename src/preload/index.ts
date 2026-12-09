@@ -1,14 +1,17 @@
-import { contextBridge, ipcRenderer } from "electron";
-import { electronAPI } from "@electron-toolkit/preload";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type {
   SplitPdfParams,
   SplitPdfResult,
   SplitProgressEvent,
   SavePdfParams,
   SavePdfResult,
+  OpenedFile,
+  OutputTarget,
 } from "../shared/types";
 
 const api = {
+  platform: process.platform,
+
   openPdfDialog: (): Promise<string | null> =>
     ipcRenderer.invoke("open-pdf-dialog"),
 
@@ -17,14 +20,26 @@ const api = {
   ): Promise<{ pageCount: number; fileSizeBytes: number }> =>
     ipcRenderer.invoke("get-pdf-info", filePath),
 
-  readPdfFile: (filePath: string): Promise<Buffer> =>
+  readPdfFile: (filePath: string): Promise<Uint8Array> =>
     ipcRenderer.invoke("read-pdf-file", filePath),
 
-  storePdfData: (data: Uint8Array, originalName: string): Promise<string> =>
-    ipcRenderer.invoke("store-pdf-data", Buffer.from(data), originalName),
+  // Bytes are read immediately: files dragged from a browser or email client
+  // live in a temp dir that can disappear right after the drop.
+  openDroppedFile: async (file: File): Promise<OpenedFile> => {
+    const path = webUtils.getPathForFile(file);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return ipcRenderer.invoke("register-dropped-file", {
+      path,
+      bytes,
+      name: file.name,
+    });
+  },
 
   chooseSaveDirectory: (defaultPath?: string): Promise<string | null> =>
     ipcRenderer.invoke("choose-save-directory", defaultPath),
+
+  checkOutputConflicts: (targets: OutputTarget[]): Promise<string[]> =>
+    ipcRenderer.invoke("check-output-conflicts", targets),
 
   splitPdf: (params: SplitPdfParams): Promise<SplitPdfResult> =>
     ipcRenderer.invoke("split-pdf", params),
@@ -55,7 +70,6 @@ const api = {
 // contextIsolation is always enabled (see the main-process webPreferences), so
 // the bridge is the only exposure path — no non-isolated window.* fallback.
 try {
-  contextBridge.exposeInMainWorld("electron", electronAPI);
   contextBridge.exposeInMainWorld("electronAPI", api);
 } catch (error) {
   console.error(error);

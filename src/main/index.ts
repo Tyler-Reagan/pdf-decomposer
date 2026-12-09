@@ -1,9 +1,11 @@
 import { app, shell, BrowserWindow, nativeTheme } from "electron";
 import { join } from "path";
-import { electronApp, optimizer, is } from "@electron-toolkit/utils";
+import { electronApp, optimizer } from "@electron-toolkit/utils";
 import windowStateKeeper from "electron-window-state";
 import { registerIpcHandlers } from "./ipc";
 import { TITLE_BAR_HEIGHT } from "../shared/window-chrome";
+import { appOrigin } from "./security/ipc-guard";
+import { isAllowedExternalUrl, isAppPageUrl } from "./security/app-url";
 
 const INITIAL_WINDOW_WIDTH = 1440;
 const INITIAL_WINDOW_HEIGHT = 960;
@@ -37,9 +39,9 @@ function createWindow(): void {
     },
     webPreferences: {
       preload: join(__dirname, "../preload/index.js"),
-      // sandbox must stay false so the preload script can use Node APIs;
-      // contextIsolation keeps the renderer isolated despite this.
-      sandbox: false,
+      // The preload only needs `electron`; file access goes through IPC
+      // handlers in main, which check the path allowlist.
+      sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
     },
@@ -51,13 +53,18 @@ function createWindow(): void {
     mainWindow.show();
   });
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url);
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isAllowedExternalUrl(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
 
-  if (is.dev && process.env["ELECTRON_RENDERER_URL"]) {
-    mainWindow.loadURL(process.env["ELECTRON_RENDERER_URL"]);
+  // e.g. a file dropped outside the drop zone must not navigate to file://.
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!isAppPageUrl(url, appOrigin)) event.preventDefault();
+  });
+
+  if (appOrigin.devServerUrl) {
+    mainWindow.loadURL(appOrigin.devServerUrl);
   } else {
     mainWindow.loadFile(join(__dirname, "../renderer/index.html"));
   }
