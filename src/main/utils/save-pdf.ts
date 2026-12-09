@@ -60,9 +60,11 @@ export async function savePdf(
       outPdf.addPage(page);
     });
 
-    await writeFileAtomic(destPath, await outPdf.save());
+    // Update a symlink's target rather than replacing the link itself.
+    const writePath = await fs.realpath(destPath).catch(() => destPath);
+    await writeFileAtomic(writePath, await outPdf.save());
 
-    const savedSizeBytes = (await fs.stat(destPath)).size;
+    const savedSizeBytes = (await fs.stat(writePath)).size;
     return { success: true, savedPath: destPath, savedSizeBytes };
   } catch (err) {
     if (isFileBusyError(err)) {

@@ -67,6 +67,28 @@ describe("savePdf", () => {
     ).toBe(2);
   });
 
+  it("saves through a symlinked source to its target, keeping the link", async () => {
+    await makeSourcePdf(2);
+    const link = path.join(dir, "link.pdf");
+    try {
+      await fs.symlink(sourcePath, link);
+    } catch (err) {
+      console.warn("skipping symlink test: symlinks unavailable", err);
+      return;
+    }
+
+    const result = await savePdf({
+      sourcePath: link,
+      pages: [{ originalIndex: 0, rotationDelta: 0 }],
+    });
+
+    expect(result.success).toBe(true);
+    expect((await fs.lstat(link)).isSymbolicLink()).toBe(true);
+    expect(
+      (await PDFDocument.load(await fs.readFile(sourcePath))).getPageCount(),
+    ).toBe(1);
+  });
+
   it("rejects an empty page list without touching the file", async () => {
     await makeSourcePdf(2);
     const before = await fs.readFile(sourcePath);

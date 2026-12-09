@@ -11,6 +11,15 @@ export function assertSafePdfPath(filePath: string, label: string): void {
   }
 }
 
+export async function exists(p: string): Promise<boolean> {
+  try {
+    await fs.lstat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Write to a sibling temp file, then rename over the target, so a crash or
 // full disk mid-write never leaves a truncated file where the real one was.
 export async function writeFileAtomic(

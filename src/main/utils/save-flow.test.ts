@@ -33,6 +33,7 @@ function makeDeps(overrides: Partial<SaveFlowDeps> = {}) {
       return { success: true, savedPath: destPath };
     },
     approveFile: (p) => calls.approved.push(p),
+    fileExists: async () => false,
     ...overrides,
   };
   return { deps, calls };
@@ -117,6 +118,49 @@ describe("runSavePdf", () => {
     const chosen = path.join("/Users/me/Documents", "no-extension.pdf");
     expect(calls.saves).toEqual([{ dest: chosen }]);
     expect(calls.approved).toEqual([chosen]);
+  });
+
+  it("asks the dialog to confirm overwrites (Linux opts in)", async () => {
+    const { deps, calls } = makeDeps();
+    await runSavePdf(params, deps);
+    expect(calls.dialogs[0].properties).toEqual(["showOverwriteConfirmation"]);
+  });
+
+  it("asks again when adding .pdf lands on an existing file", async () => {
+    const typed = path.join("/Users/me/Documents", "report");
+    const withExt = `${typed}.pdf`;
+    const answers = [typed, withExt];
+    const { deps, calls } = makeDeps({
+      fileExists: async (p) => p === withExt,
+      showSaveDialog: async (options) => {
+        calls.dialogs.push(options);
+        return { canceled: false, filePath: answers.shift() };
+      },
+    });
+
+    await runSavePdf(params, deps);
+
+    expect(calls.dialogs).toHaveLength(2);
+    expect(calls.dialogs[1].defaultPath).toBe(withExt);
+    expect(calls.saves).toEqual([{ dest: withExt }]);
+  });
+
+  it("saves nothing when the second dialog is canceled", async () => {
+    const typed = path.join("/Users/me/Documents", "report");
+    const answers = [{ canceled: false, filePath: typed }, { canceled: true }];
+    const { deps, calls } = makeDeps({
+      fileExists: async () => true,
+      showSaveDialog: async (options) => {
+        calls.dialogs.push(options);
+        return answers.shift()!;
+      },
+    });
+
+    const result = await runSavePdf(params, deps);
+
+    expect(result).toEqual({ success: false, canceled: true });
+    expect(calls.dialogs).toHaveLength(2);
+    expect(calls.saves).toEqual([]);
   });
 
   it("approves only a successful save", async () => {

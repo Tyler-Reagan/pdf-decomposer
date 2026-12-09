@@ -1,7 +1,8 @@
 import { app, shell } from "electron";
 import { promises as fs } from "fs";
 import { EncryptedPDFError, PDFDocument } from "pdf-lib";
-import { exists, resolveOutputPath, splitPdf } from "../utils/pdf-splitter";
+import { resolveOutputPath, splitPdf } from "../utils/pdf-splitter";
+import { exists } from "../utils/fs-atomic";
 import { savePdf } from "../utils/save-pdf";
 import { runSavePdf } from "../utils/save-flow";
 import { findExistingOutputs } from "../utils/output-conflicts";
@@ -113,6 +114,7 @@ export function registerPdfHandlers(): void {
         showSaveDialog: (options) => showSaveDialogFor(event, options),
         savePdf,
         approveFile: (p) => pathRegistry.approveFile(p),
+        fileExists: exists,
       });
     },
   );

@@ -154,6 +154,12 @@ export function PageSelector() {
       // Only the primary button selects/lassos; right-click keeps the
       // selection for the context menu.
       if (e.button !== 0) return;
+      // preventDefault below stops the click from moving focus, so drop it
+      // from whatever control had it; otherwise that control keeps owning
+      // Enter/arrows/Delete and the grid shortcuts never fire.
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
       e.preventDefault();
 
       if (e.shiftKey && lastClickIndexRef.current !== null) {

@@ -12,7 +12,7 @@ import {
   outputFileName,
   sanitizeOutputBaseName,
 } from "../../shared/filename";
-import { assertSafePdfPath, writeFileAtomic } from "./fs-atomic";
+import { assertSafePdfPath, exists, writeFileAtomic } from "./fs-atomic";
 
 interface SplitOptions {
   onProgress?: (event: SplitProgressEvent) => void;
@@ -65,15 +65,6 @@ function assertValidPageIndices(indices: unknown, pageCount: number): void {
     if (!Number.isInteger(i) || i < 0 || i >= pageCount) {
       throw new Error(`Page index ${String(i)} is out of range`);
     }
-  }
-}
-
-export async function exists(p: string): Promise<boolean> {
-  try {
-    await fs.lstat(p);
-    return true;
-  } catch {
-    return false;
   }
 }
 

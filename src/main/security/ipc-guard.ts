@@ -17,9 +17,15 @@ export const appOrigin: AppOrigin = {
 
 function assertTrustedSender(event: IpcMainInvokeEvent): void {
   const frame = event.senderFrame;
-  // Frame identity doesn't depend on URL string equality, which can diverge
-  // when packaged (symlinked/percent-encoded app paths).
-  if (!frame || frame !== event.sender.mainFrame) {
+  // Compare frame ids, not URL strings (which can diverge when packaged) or
+  // WebFrameMain wrapper objects (which aren't guaranteed to be identical).
+  const main = event.sender.mainFrame;
+  if (
+    !frame ||
+    frame.parent !== null ||
+    frame.processId !== main.processId ||
+    frame.routingId !== main.routingId
+  ) {
     console.warn("[ipc] rejected a non-main-frame sender", {
       frameUrl: frame?.url,
       mainFrameUrl: event.sender.mainFrame?.url,

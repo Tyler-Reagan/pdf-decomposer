@@ -7,7 +7,9 @@ const WINDOWS_RESERVED = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?=\.|$)/i;
 
 // A safe file base name (no extension), or "" when nothing usable is left.
 export function sanitizeOutputBaseName(name: string): string {
-  let base = String(name).trim();
+  let base = String(name)
+    .trim()
+    .replace(/[. ]+$/, "");
   base = base.replace(/\.pdf$/i, "");
   base = base.replace(ILLEGAL_CHARS, "_");
   base = base.trim().replace(/[. ]+$/, "");

@@ -8,6 +8,7 @@ export interface SaveDialogRequest {
   title: string;
   defaultPath: string;
   filters: { name: string; extensions: string[] }[];
+  properties: "showOverwriteConfirmation"[];
 }
 
 export interface SaveFlowDeps {
@@ -19,6 +20,7 @@ export interface SaveFlowDeps {
   ): Promise<{ canceled: boolean; filePath?: string }>;
   savePdf(params: SavePdfParams, destPath?: string): Promise<SavePdfResult>;
   approveFile(filePath: string): void;
+  fileExists(filePath: string): Promise<boolean>;
 }
 
 // The Save As dialog can hand back a path with no (or a non-PDF) extension.
@@ -47,23 +49,35 @@ export async function runSavePdf(
     return deps.savePdf(params);
   }
 
-  const result = await deps.showSaveDialog({
-    title: "Save PDF As",
-    defaultPath: path.join(
-      deps.documentsDir,
-      saveAsDefaultName(
-        deps.originalNameFor(params.sourcePath),
-        params.sourcePath,
-      ),
+  let defaultPath = path.join(
+    deps.documentsDir,
+    saveAsDefaultName(
+      deps.originalNameFor(params.sourcePath),
+      params.sourcePath,
     ),
-    filters: [{ name: "PDF Files", extensions: ["pdf"] }],
-  });
-  if (result.canceled || !result.filePath) {
-    return { success: false, canceled: true };
-  }
+  );
+  for (;;) {
+    const result = await deps.showSaveDialog({
+      title: "Save PDF As",
+      defaultPath,
+      filters: [{ name: "PDF Files", extensions: ["pdf"] }],
+      // Linux only asks before replacing a file when told to.
+      properties: ["showOverwriteConfirmation"],
+    });
+    if (result.canceled || !result.filePath) {
+      return { success: false, canceled: true };
+    }
 
-  const chosenPath = withPdfExtension(result.filePath);
-  const saved = await deps.savePdf(params, chosenPath);
-  if (saved.success) deps.approveFile(chosenPath);
-  return saved;
+    const chosenPath = withPdfExtension(result.filePath);
+    // The dialog's overwrite check saw the name without ".pdf"; ask again
+    // with the real name so it can confirm replacing that file.
+    if (chosenPath !== result.filePath && (await deps.fileExists(chosenPath))) {
+      defaultPath = chosenPath;
+      continue;
+    }
+
+    const saved = await deps.savePdf(params, chosenPath);
+    if (saved.success) deps.approveFile(chosenPath);
+    return saved;
+  }
 }

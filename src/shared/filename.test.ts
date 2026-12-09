@@ -19,6 +19,8 @@ describe("sanitizeOutputBaseName", () => {
     ["CONSOLE", "CONSOLE"],
     ["X.PDF", "X"],
     ["report.pdf.pdf", "report.pdf"],
+    ["report.pdf.", "report"],
+    ["report.pdf ", "report"],
     ["  name. ", "name"],
     ['a<b>c:d"e|f?g*h', "a_b_c_d_e_f_g_h"],
     ["tab\there\x00nul\x1Fend", "tab_here_nul_end"],
