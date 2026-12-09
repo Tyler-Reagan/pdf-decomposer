@@ -7,6 +7,7 @@ import { usePdfStore } from "../../store/usePdfStore";
 import type { TourPlacement } from "./tourSteps";
 import { ipcErrorMessage } from "../../lib/ipcError";
 import { isInteractiveTarget, isTypingTarget } from "../../lib/keyboard";
+import { toLoadedPdf } from "../../lib/pdfSession";
 
 const TOOLTIP_W = 296;
 const TOOLTIP_OFFSET = 14;
@@ -176,13 +177,14 @@ export function TourOverlay() {
     try {
       const demoPath = await window.electronAPI.getDemoPdfPath();
       const info = await window.electronAPI.getPdfInfo(demoPath);
-      setLoadedPdf({
-        filePath: demoPath,
-        fileName: "demo.pdf",
-        totalPages: info.pageCount,
-        fileSizeBytes: info.fileSizeBytes,
-        isTemporaryCopy: false,
-      });
+      setLoadedPdf(
+        toLoadedPdf({
+          filePath: demoPath,
+          fileName: "demo.pdf",
+          info,
+          temporary: false,
+        }),
+      );
       setPhase("selecting");
     } catch (err) {
       setError(ipcErrorMessage(err, "Failed to load demo PDF"));

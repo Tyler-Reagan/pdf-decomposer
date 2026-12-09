@@ -467,3 +467,371 @@ describe("usePdfStore session state", () => {
     });
   });
 });
+
+describe("usePdfStore phase, output and processing state", () => {
+  beforeEach(resetStore);
+
+  it("setPhase moves the app between phases", () => {
+    usePdfStore.getState().setPhase("configuring");
+    expect(usePdfStore.getState().phase).toBe("configuring");
+    usePdfStore.getState().setPhase("drop");
+    expect(usePdfStore.getState().phase).toBe("drop");
+  });
+
+  it("setError records the message and switches to the error phase", () => {
+    usePdfStore.getState().setError("boom");
+    const s = usePdfStore.getState();
+    expect(s.errorMessage).toBe("boom");
+    expect(s.phase).toBe("error");
+  });
+
+  it("setOutputFiles / updateOutputFile / setSaveDirectory update the output slice", () => {
+    const s0 = usePdfStore.getState();
+    s0.setOutputFiles([
+      { groupId: "a", outputFileName: "one" },
+      { groupId: "b", outputFileName: "two" },
+    ]);
+    s0.updateOutputFile("a", { outputFileName: "renamed" });
+    s0.setOutputFiles(usePdfStore.getState().outputFiles);
+    s0.setSaveDirectory("/Users/me/out");
+
+    const s = usePdfStore.getState();
+    expect(s.outputFiles).toEqual([
+      { groupId: "a", outputFileName: "renamed" },
+      { groupId: "b", outputFileName: "two" },
+    ]);
+    expect(s.saveDirectory).toBe("/Users/me/out");
+  });
+
+  it("updateOutputFile ignores an unknown group", () => {
+    usePdfStore
+      .getState()
+      .setOutputFiles([{ groupId: "a", outputFileName: "one" }]);
+    usePdfStore.getState().updateOutputFile("missing", { outputFileName: "x" });
+    expect(usePdfStore.getState().outputFiles).toEqual([
+      { groupId: "a", outputFileName: "one" },
+    ]);
+  });
+
+  it("setProcessingProgress tracks counters and derives a clamped ratio", () => {
+    usePdfStore.getState().setProcessingProgress(2, 4);
+    let s = usePdfStore.getState();
+    expect(s.processingCurrent).toBe(2);
+    expect(s.processingTotal).toBe(4);
+    expect(s.processingProgress).toBe(0.5);
+
+    usePdfStore.getState().setProcessingProgress(0, 0);
+    s = usePdfStore.getState();
+    expect(s.processingProgress).toBe(0);
+  });
+
+  it("setOutputFilePaths stores the written paths", () => {
+    usePdfStore.getState().setOutputFilePaths(["/out/a.pdf", "/out/b.pdf"]);
+    expect(usePdfStore.getState().outputFilePaths).toEqual([
+      "/out/a.pdf",
+      "/out/b.pdf",
+    ]);
+  });
+
+  it("tour setters toggle the tour and step", () => {
+    usePdfStore.getState().setTourActive(true);
+    usePdfStore.getState().setTourStepIndex(3);
+    expect(usePdfStore.getState().tourActive).toBe(true);
+    expect(usePdfStore.getState().tourStepIndex).toBe(3);
+    usePdfStore.getState().setTourStepIndex(0);
+    expect(usePdfStore.getState().tourStepIndex).toBe(0);
+  });
+
+  it("removeGroup drops the group and records one undo entry", () => {
+    loadPages(3);
+    const { addGroup, assignPagesToGroup, removeGroup, undo } =
+      usePdfStore.getState();
+    const g = addGroup("g");
+    assignPagesToGroup(g.id, [0, 1]);
+    const before = usePdfStore.getState().undoStack.length;
+
+    removeGroup(g.id);
+    expect(usePdfStore.getState().groups).toEqual([]);
+    expect(usePdfStore.getState().undoStack).toHaveLength(before + 1);
+
+    undo();
+    expect(usePdfStore.getState().groups.map((x) => x.id)).toEqual([g.id]);
+  });
+
+  it("unassignPages removes pages from groups as its own undo entry", () => {
+    loadPages(4);
+    const { addGroup, assignPagesToGroup, unassignPages, undo } =
+      usePdfStore.getState();
+    const g = addGroup("g");
+    assignPagesToGroup(g.id, [0, 1, 2]);
+    const before = usePdfStore.getState().undoStack.length;
+
+    unassignPages([1]);
+
+    let s = usePdfStore.getState();
+    expect(s.groups[0].pageIndices).toEqual([0, 2]);
+    expect(s.undoStack).toHaveLength(before + 1);
+
+    undo();
+    s = usePdfStore.getState();
+    expect(s.groups[0].pageIndices).toEqual([0, 1, 2]);
+  });
+
+  it("reset clears every slice and builds fresh collections", () => {
+    loadPages(3);
+    const s0 = usePdfStore.getState();
+    s0.addGroup("g");
+    s0.setSelectedPageIndices(new Set([0, 1]));
+    s0.setOutputFiles([{ groupId: "group-1", outputFileName: "one" }]);
+    s0.setSaveDirectory("/out");
+    s0.setOutputFilePaths(["/out/one.pdf"]);
+    s0.setProcessingProgress(1, 2);
+    s0.setError("boom");
+    s0.setTourActive(true);
+    s0.setTourStepIndex(2);
+
+    usePdfStore.getState().reset();
+
+    const s = usePdfStore.getState();
+    expect(s.phase).toBe("drop");
+    expect(s.loadedPdf).toBeNull();
+    expect(s.pages).toEqual([]);
+    expect(s.groups).toEqual([]);
+    expect(s.metaGroups).toEqual([]);
+    expect(s.selectedPageIndices).toEqual(new Set());
+    expect(s.undoStack).toEqual([]);
+    expect(s.redoStack).toEqual([]);
+    expect(s.outputFiles).toEqual([]);
+    expect(s.saveDirectory).toBe("");
+    expect(s.outputFilePaths).toEqual([]);
+    expect(s.errorMessage).toBe("");
+    expect(s.processingProgress).toBe(0);
+    expect(s.processingCurrent).toBe(0);
+    expect(s.processingTotal).toBe(0);
+    expect(s.tourActive).toBe(false);
+    expect(s.tourStepIndex).toBe(0);
+
+    const firstPages = s.pages;
+    usePdfStore.getState().reset();
+    expect(usePdfStore.getState().pages).not.toBe(firstPages);
+    expect(usePdfStore.getState().selectedPageIndices).not.toBe(
+      s.selectedPageIndices,
+    );
+  });
+});
+
+describe("usePdfStore output config", () => {
+  beforeEach(() => {
+    resetStore();
+    loadPages(4);
+  });
+
+  function configGroup(pageIndices = [0, 1]): string {
+    const { addGroup, assignPagesToGroup } = usePdfStore.getState();
+    const g = addGroup(`Output ${pageIndices[0]}`);
+    assignPagesToGroup(g.id, pageIndices);
+    return g.id;
+  }
+
+  function ensure(saveDirectory: string): void {
+    const s = usePdfStore.getState();
+    s.ensureOutputConfig(s.groups, s.metaGroups, saveDirectory);
+  }
+
+  it("seeds names and folders for active groups only", () => {
+    const active = configGroup([0, 1]);
+    const { addGroup, addMetaGroup } = usePdfStore.getState();
+    const empty = addGroup("empty");
+    const mg = addMetaGroup("bundle");
+
+    ensure("/out");
+
+    const s = usePdfStore.getState();
+    expect(s.outputDirs[active]).toBe("/out");
+    expect(s.outputDirs[empty.id]).toBeUndefined();
+    expect(s.outputFiles).toEqual([
+      { groupId: active, outputFileName: "Output 0" },
+    ]);
+    expect(s.metaGroupDirs[mg.id]).toEqual({
+      applyToAll: false,
+      dir: "/out",
+    });
+  });
+
+  it("seeds only missing entries, so a remount keeps edits", () => {
+    const active = configGroup([0, 1]);
+    const mg = usePdfStore.getState().addMetaGroup("bundle");
+    ensure("/out");
+
+    const s0 = usePdfStore.getState();
+    s0.setGroupOutputDir(active, "/custom");
+    s0.updateOutputFile(active, { outputFileName: "edited" });
+    s0.setApplyDirToAll(true);
+    s0.toggleDirOverride(active);
+    s0.setMetaGroupDir(mg.id, "/meta");
+    s0.setMetaGroupApplyToAll(mg.id, true);
+
+    // Simulate Back → Configure: same groups, a different default folder.
+    ensure("/other");
+
+    const s = usePdfStore.getState();
+    expect(s.outputDirs[active]).toBe("/custom");
+    expect(s.outputFiles[0].outputFileName).toBe("edited");
+    expect(s.applyDirToAll).toBe(true);
+    expect(s.dirOverrides.has(active)).toBe(true);
+    expect(s.metaGroupDirs[mg.id]).toEqual({ applyToAll: true, dir: "/meta" });
+  });
+
+  it("seeds a group added after the first configuring pass", () => {
+    const first = configGroup([0, 1]);
+    ensure("/out");
+    const second = configGroup([2, 3]);
+
+    ensure("/new-default");
+
+    const s = usePdfStore.getState();
+    expect(s.outputDirs[first]).toBe("/out");
+    expect(s.outputDirs[second]).toBe("/new-default");
+    expect(s.outputFiles.map((f) => f.groupId)).toEqual([first, second]);
+  });
+
+  it("setAllOutputDirs sets every listed group and the shared folder", () => {
+    const a = configGroup([0]);
+    const b = configGroup([1]);
+    usePdfStore.getState().setAllOutputDirs([a, b], "/everywhere");
+    const s = usePdfStore.getState();
+    expect(s.outputDirs[a]).toBe("/everywhere");
+    expect(s.outputDirs[b]).toBe("/everywhere");
+    expect(s.saveDirectory).toBe("/everywhere");
+  });
+
+  it("clearDirOverrides drops overrides without touching folders", () => {
+    const a = configGroup([0]);
+    usePdfStore.getState().setGroupOutputDir(a, "/custom");
+    usePdfStore.getState().toggleDirOverride(a);
+    usePdfStore.getState().clearDirOverrides();
+    const s = usePdfStore.getState();
+    expect(s.dirOverrides.size).toBe(0);
+    expect(s.outputDirs[a]).toBe("/custom");
+  });
+
+  it("prunes config when a group is removed", () => {
+    const a = configGroup([0]);
+    const b = configGroup([1]);
+    ensure("/out");
+    usePdfStore.getState().toggleDirOverride(a);
+
+    usePdfStore.getState().removeGroup(a);
+
+    const s = usePdfStore.getState();
+    expect(s.outputDirs[a]).toBeUndefined();
+    expect(s.outputFiles.some((f) => f.groupId === a)).toBe(false);
+    expect(s.dirOverrides.has(a)).toBe(false);
+    expect(s.outputDirs[b]).toBe("/out");
+  });
+
+  it("prunes the meta-dir entry when a meta group is removed, keeping member dirs", () => {
+    const a = configGroup([0]);
+    const mg = usePdfStore.getState().addMetaGroup("bundle");
+    usePdfStore.getState().setGroupMetaGroup(a, mg.id);
+    ensure("/out");
+    usePdfStore.getState().setMetaGroupDir(mg.id, "/meta");
+
+    usePdfStore.getState().removeMetaGroup(mg.id);
+
+    const s = usePdfStore.getState();
+    expect(s.metaGroupDirs[mg.id]).toBeUndefined();
+    expect(s.outputDirs[a]).toBe("/out");
+  });
+
+  it("prunes config for groups emptied by removePagesFromGroups", () => {
+    const a = configGroup([0, 1]);
+    ensure("/out");
+
+    usePdfStore.getState().removePagesFromGroups([0, 1]);
+
+    const s = usePdfStore.getState();
+    expect(s.groups).toEqual([]);
+    expect(s.outputDirs[a]).toBeUndefined();
+    expect(s.outputFiles).toEqual([]);
+  });
+
+  it("clears output config when a new PDF loads", () => {
+    const a = configGroup([0]);
+    ensure("/out");
+    usePdfStore.getState().setApplyDirToAll(true);
+    usePdfStore.getState().toggleDirOverride(a);
+
+    loadPages(2);
+
+    const s = usePdfStore.getState();
+    expect(s.outputDirs).toEqual({});
+    expect(s.outputFiles).toEqual([]);
+    expect(s.applyDirToAll).toBe(false);
+    expect(s.dirOverrides.size).toBe(0);
+    expect(s.metaGroupDirs).toEqual({});
+    expect(s.saveDirectory).toBe("");
+  });
+
+  it("clears output config on reset", () => {
+    const a = configGroup([0]);
+    const mg = usePdfStore.getState().addMetaGroup("bundle");
+    ensure("/out");
+    usePdfStore.getState().setMetaGroupDir(mg.id, "/meta");
+    usePdfStore.getState().setApplyDirToAll(true);
+    usePdfStore.getState().toggleDirOverride(a);
+
+    usePdfStore.getState().reset();
+
+    const s = usePdfStore.getState();
+    expect(s.outputDirs).toEqual({});
+    expect(s.outputFiles).toEqual([]);
+    expect(s.applyDirToAll).toBe(false);
+    expect(s.dirOverrides.size).toBe(0);
+    expect(s.metaGroupDirs).toEqual({});
+    expect(s.saveDirectory).toBe("");
+  });
+  it("fills an unset folder from the latest chosen default, never overwriting an explicit one", () => {
+    const a = configGroup([0]);
+    const b = configGroup([1]);
+
+    // Seeded before any folder was chosen: both are empty.
+    ensure("");
+    expect(usePdfStore.getState().outputDirs[a]).toBe("");
+    expect(usePdfStore.getState().outputDirs[b]).toBe("");
+
+    // Picking a folder for `a` makes it the default, which the effect then
+    // offers to `b` (still unset) while `a` keeps its explicit folder.
+    usePdfStore.getState().setGroupOutputDir(a, "/chosen");
+    const s = usePdfStore.getState();
+    s.ensureOutputConfig(s.groups, s.metaGroups, s.saveDirectory);
+
+    expect(usePdfStore.getState().outputDirs[a]).toBe("/chosen");
+    expect(usePdfStore.getState().outputDirs[b]).toBe("/chosen");
+
+    // A later default does not overwrite either explicit folder.
+    usePdfStore.getState().setSaveDirectory("/other");
+    const s2 = usePdfStore.getState();
+    s2.ensureOutputConfig(s2.groups, s2.metaGroups, s2.saveDirectory);
+    expect(usePdfStore.getState().outputDirs[a]).toBe("/chosen");
+    expect(usePdfStore.getState().outputDirs[b]).toBe("/chosen");
+  });
+
+  it("fills an empty meta-group folder from the latest default, keeping applyToAll", () => {
+    const mg = usePdfStore.getState().addMetaGroup("bundle");
+    ensure("");
+    expect(usePdfStore.getState().metaGroupDirs[mg.id]).toEqual({
+      applyToAll: false,
+      dir: "",
+    });
+
+    usePdfStore.getState().setMetaGroupApplyToAll(mg.id, true);
+    const s = usePdfStore.getState();
+    s.ensureOutputConfig(s.groups, s.metaGroups, "/meta-default");
+
+    expect(usePdfStore.getState().metaGroupDirs[mg.id]).toEqual({
+      applyToAll: true,
+      dir: "/meta-default",
+    });
+  });
+});

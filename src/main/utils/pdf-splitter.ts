@@ -35,7 +35,7 @@ function collisionKey(p: string): string {
 
 // Resolve symlinks where the path exists, keeping path.resolve's lexically
 // normalised form otherwise (an output file usually doesn't exist yet).
-async function realpathOrResolve(p: string): Promise<string> {
+export async function realpathOrResolve(p: string): Promise<string> {
   try {
     return await fs.realpath(p);
   } catch {

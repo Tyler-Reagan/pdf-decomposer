@@ -3,6 +3,7 @@ import { promises as fs, rmSync } from "fs";
 import * as os from "os";
 import * as path from "path";
 import { handleTrusted } from "../security/ipc-guard";
+import { IPC } from "../../shared/ipc";
 import { pathRegistry } from "../security/path-registry";
 import {
   expandTempRoots,
@@ -48,7 +49,7 @@ export function registerDroppedFileHandlers(): void {
   // Anything not opened in place (dragged from a browser download bar, an
   // email, …) lives somewhere that may vanish, so keep a private copy.
   handleTrusted(
-    "register-dropped-file",
+    IPC.registerDroppedFile,
     async (
       _event,
       { path: droppedPath, bytes, name }: RegisterDroppedFileParams,

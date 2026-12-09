@@ -3,11 +3,12 @@ import { join } from "path";
 import { handleTrusted } from "../security/ipc-guard";
 import { pathRegistry } from "../security/path-registry";
 import { showOpenDialogFor } from "./dialogs";
+import { IPC } from "../../shared/ipc";
 
 export function registerFsHandlers(): void {
-  handleTrusted("get-app-version", () => app.getVersion());
+  handleTrusted(IPC.getAppVersion, () => app.getVersion());
 
-  handleTrusted("get-demo-pdf-path", () => {
+  handleTrusted(IPC.getDemoPdfPath, () => {
     const base = app.isPackaged
       ? process.resourcesPath
       : join(app.getAppPath(), "resources");
@@ -17,7 +18,7 @@ export function registerFsHandlers(): void {
   });
 
   handleTrusted(
-    "choose-save-directory",
+    IPC.chooseSaveDirectory,
     async (event, defaultPath?: string) => {
       // Only hint at a folder the user already picked; anything else could
       // be used to probe the filesystem layout through the dialog.

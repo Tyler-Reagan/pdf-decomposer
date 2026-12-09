@@ -1,8 +1,9 @@
-import { ipcMain, type IpcMainInvokeEvent } from "electron";
+import { ipcMain, type IpcMainInvokeEvent, type WebContents } from "electron";
 import { join } from "path";
 import { pathToFileURL } from "url";
 import { is } from "@electron-toolkit/utils";
 import { isTrustedSenderUrl, type AppOrigin } from "./app-url";
+import type { IpcChannel, IpcEventMap, IpcInvokeMap } from "../../shared/ipc";
 
 // All main-process modules are bundled into out/main/index.js, so __dirname
 // is out/main here too.
@@ -43,13 +44,26 @@ function assertTrustedSender(event: IpcMainInvokeEvent): void {
   }
 }
 
-// ipcMain.handle, but only for calls from the app's own renderer page.
-export function handleTrusted<Args extends unknown[], R>(
-  channel: string,
-  listener: (event: IpcMainInvokeEvent, ...args: Args) => R | Promise<R>,
+// ipcMain.handle, but only for calls from the app's own renderer page and
+// typed against the shared channel contract.
+export function handleTrusted<K extends IpcChannel>(
+  channel: K,
+  listener: (
+    event: IpcMainInvokeEvent,
+    ...args: IpcInvokeMap[K]["args"]
+  ) => IpcInvokeMap[K]["result"] | Promise<IpcInvokeMap[K]["result"]>,
 ): void {
   ipcMain.handle(channel, (event, ...args) => {
     assertTrustedSender(event);
-    return listener(event, ...(args as Args));
+    return listener(event, ...(args as IpcInvokeMap[K]["args"]));
   });
+}
+
+// Send a typed push event from main to the renderer.
+export function sendEvent<K extends keyof IpcEventMap>(
+  sender: WebContents,
+  channel: K,
+  payload: IpcEventMap[K],
+): void {
+  sender.send(channel, payload);
 }
