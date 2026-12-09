@@ -7,10 +7,12 @@ import { savePdf } from "../utils/save-pdf";
 import { runSavePdf } from "../utils/save-flow";
 import { findExistingOutputs } from "../utils/output-conflicts";
 import { originalTempCopyName } from "../utils/temp-files";
-import { handleTrusted } from "../security/ipc-guard";
+import { handleTrusted, sendEvent } from "../security/ipc-guard";
 import { pathRegistry } from "../security/path-registry";
 import { showOpenDialogFor, showSaveDialogFor } from "./dialogs";
+import { IPC } from "../../shared/ipc";
 import type {
+  OutputTarget,
   SplitPdfParams,
   SavePdfParams,
   SavePdfResult,
@@ -22,7 +24,7 @@ const ENCRYPTED_MESSAGE =
 
 export function registerPdfHandlers(): void {
   // Open file dialog
-  handleTrusted("open-pdf-dialog", async (event) => {
+  handleTrusted(IPC.openPdfDialog, async (event) => {
     const result = await showOpenDialogFor(event, {
       title: "Open PDF",
       filters: [{ name: "PDF Files", extensions: ["pdf"] }],
@@ -40,7 +42,7 @@ export function registerPdfHandlers(): void {
   // Get PDF info (page count, file size). Encrypted PDFs are rejected here:
   // pdf-lib can't reliably write them back out.
   handleTrusted(
-    "get-pdf-info",
+    IPC.getPdfInfo,
     async (_event, filePath: string): Promise<PdfInfo> => {
       pathRegistry.assertApprovedFile(filePath);
       let pdf: PDFDocument;
@@ -61,7 +63,7 @@ export function registerPdfHandlers(): void {
   );
 
   // Read raw PDF bytes (for renderer/worker)
-  handleTrusted("read-pdf-file", async (_event, filePath: string) => {
+  handleTrusted(IPC.readPdfFile, async (_event, filePath: string) => {
     pathRegistry.assertApprovedFile(filePath);
     try {
       return new Uint8Array(await fs.readFile(filePath));
@@ -73,7 +75,7 @@ export function registerPdfHandlers(): void {
   });
 
   // Which of these outputs already exist on disk (to confirm replacing them).
-  handleTrusted("check-output-conflicts", (_event, targets) =>
+  handleTrusted(IPC.checkOutputConflicts, (_event, targets: OutputTarget[]) =>
     findExistingOutputs(targets, {
       resolveOutputPath,
       assertApprovedOutput: (dir, outputPath) =>
@@ -83,7 +85,7 @@ export function registerPdfHandlers(): void {
   );
 
   // Split PDF
-  handleTrusted("split-pdf", async (event, params: SplitPdfParams) => {
+  handleTrusted(IPC.splitPdf, async (event, params: SplitPdfParams) => {
     pathRegistry.assertApprovedFile(params.sourcePath);
     if (!Array.isArray(params.groups)) throw new Error("Invalid outputs");
     for (const g of params.groups) {
@@ -98,13 +100,13 @@ export function registerPdfHandlers(): void {
         groups: params.groups,
         overwrite: params.overwrite === true,
       },
-      { onProgress: (p) => event.sender.send("split-progress", p) },
+      { onProgress: (p) => sendEvent(event.sender, IPC.splitProgress, p) },
     );
   });
 
   // Save pending rotate/delete edits.
   handleTrusted(
-    "save-pdf",
+    IPC.savePdf,
     async (event, params: SavePdfParams): Promise<SavePdfResult> => {
       pathRegistry.assertApprovedFile(params.sourcePath);
       return runSavePdf(params, {
@@ -121,7 +123,7 @@ export function registerPdfHandlers(): void {
 
   // Open a folder the user chose in Explorer/Finder. Only approved
   // directories — which also stops this launching .app bundles or files.
-  handleTrusted("open-path", async (_event, pathToOpen: string) => {
+  handleTrusted(IPC.openPath, async (_event, pathToOpen: string) => {
     if (!pathRegistry.isApprovedDir(pathToOpen)) {
       throw new Error("Opening this location was not granted");
     }
