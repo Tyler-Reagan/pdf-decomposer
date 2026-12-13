@@ -1,0 +1,16 @@
+# pnpm settings for this repo (it is a single package, not a workspace).
+# Supply-chain hardening: dependency lifecycle scripts are denied unless listed.
+allowBuilds:
+  # Downloads the Electron binary on install.
+  electron: true
+  # Squirrel.Windows installer helper; the app ships NSIS, so it is not needed.
+  electron-winstaller: false
+
+strictDepBuilds: true
+blockExoticSubdeps: true
+
+# Do not resolve versions published in the last 3 days (minutes).
+minimumReleaseAge: 4320
+
+# Refuse a version whose publish provenance is weaker than earlier releases.
+trustPolicy: no-downgrade
