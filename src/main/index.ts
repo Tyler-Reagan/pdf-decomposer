@@ -12,6 +12,15 @@ const INITIAL_WINDOW_HEIGHT = 960;
 const MIN_WINDOW_WIDTH = 960;
 const MIN_WINDOW_HEIGHT = 640;
 
+// resources/ is not inside app.asar: packaged builds ship icon.png through
+// extraResources (like demo.pdf). PNG works on every platform's window icon.
+function windowIconPath(): string {
+  const base = app.isPackaged
+    ? process.resourcesPath
+    : join(app.getAppPath(), "resources");
+  return join(base, "icon.png");
+}
+
 function createWindow(): void {
   // Persists size/position to userData/window-state.json and restores it on
   // the next launch; falls back to the defaults below on first run.
@@ -29,7 +38,7 @@ function createWindow(): void {
     minHeight: MIN_WINDOW_HEIGHT,
     show: false,
     autoHideMenuBar: true,
-    icon: join(__dirname, "../../resources/icon.ico"),
+    icon: windowIconPath(),
     backgroundColor: "#0f172a",
     titleBarStyle: "hidden",
     titleBarOverlay: {
