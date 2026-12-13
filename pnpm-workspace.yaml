@@ -14,3 +14,9 @@ minimumReleaseAge: 4320
 
 # Refuse a version whose publish provenance is weaker than earlier releases.
 trustPolicy: no-downgrade
+
+# electron-builder's build-time transitive deps; pinned to patched same-major
+# releases (advisories: cross-spawn command injection on Windows, js-yaml DoS).
+overrides:
+  cross-spawn: ^7.1.1
+  js-yaml@^4: ^4.3.2
