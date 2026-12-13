@@ -12,12 +12,16 @@ import type { OutputFile } from "../../types/pdf";
 import { ipcErrorMessage } from "../../lib/ipcError";
 import { ReplaceFilesModal } from "./ReplaceFilesModal";
 import {
-  findOutputConflicts,
   hasOutputConflicts,
-  outputFileName,
   previewOutputPath,
   sanitizeOutputBaseName,
 } from "../../../../shared/filename";
+import {
+  activeOutputGroups,
+  buildSplitGroups,
+  effectiveOutputDir,
+  outputProblems,
+} from "../../lib/outputPlan";
 import type { SplitGroup } from "../../../../shared/types";
 
 // Split-screen flex constants (config panel relative to webview's flex:1)
@@ -31,28 +35,48 @@ export function OutputConfig() {
     groups,
     metaGroups,
     outputFiles,
-    setOutputFiles,
     updateOutputFile,
     saveDirectory,
-    setSaveDirectory,
     setPhase,
     setProcessingProgress,
     setOutputFilePaths,
     setError,
+    outputDirs,
+    applyDirToAll,
+    dirOverrides,
+    metaGroupDirs,
+    ensureOutputConfig,
+    setGroupOutputDir,
+    setAllOutputDirs,
+    setApplyDirToAll,
+    toggleDirOverride,
+    clearDirOverrides,
+    setMetaGroupDir,
+    setMetaGroupApplyToAll,
   } = usePdfStore(
     useShallow((s) => ({
       loadedPdf: s.loadedPdf,
       groups: s.groups,
       metaGroups: s.metaGroups,
       outputFiles: s.outputFiles,
-      setOutputFiles: s.setOutputFiles,
       updateOutputFile: s.updateOutputFile,
       saveDirectory: s.saveDirectory,
-      setSaveDirectory: s.setSaveDirectory,
       setPhase: s.setPhase,
       setProcessingProgress: s.setProcessingProgress,
       setOutputFilePaths: s.setOutputFilePaths,
       setError: s.setError,
+      outputDirs: s.outputDirs,
+      applyDirToAll: s.applyDirToAll,
+      dirOverrides: s.dirOverrides,
+      metaGroupDirs: s.metaGroupDirs,
+      ensureOutputConfig: s.ensureOutputConfig,
+      setGroupOutputDir: s.setGroupOutputDir,
+      setAllOutputDirs: s.setAllOutputDirs,
+      setApplyDirToAll: s.setApplyDirToAll,
+      toggleDirOverride: s.toggleDirOverride,
+      clearDirOverrides: s.clearDirOverrides,
+      setMetaGroupDir: s.setMetaGroupDir,
+      setMetaGroupApplyToAll: s.setMetaGroupApplyToAll,
     })),
   );
 
@@ -62,18 +86,6 @@ export function OutputConfig() {
     existingPaths: string[];
     groups: SplitGroup[];
   } | null>(null);
-
-  // ── per-groupId save directory ────────────────────────────────────────────
-  const [outputDirs, setOutputDirs] = useState<Record<string, string>>({});
-
-  // ── global "same location for all" (applies to non-meta-group groups) ────
-  const [applyDirToAll, setApplyDirToAll] = useState(false);
-  const [dirOverrides, setDirOverrides] = useState<Set<string>>(new Set());
-
-  // ── per-meta-group "same location for all" ────────────────────────────────
-  const [metaGroupDirs, setMetaGroupDirs] = useState<
-    Record<string, { applyToAll: boolean; dir: string }>
-  >({});
 
   // ── split-screen state ────────────────────────────────────────────────────
   const [webviewPage, setWebviewPage] = useState(0);
@@ -106,75 +118,35 @@ export function OutputConfig() {
     setFlex: setConfigPanelFlex,
   });
 
-  const activeGroups = groups.filter((g) => g.pageIndices.length > 0);
+  // Everything the output plan needs comes from the store; the plan module is
+  // pure so the split groups and problem messages stay testable.
+  const config = {
+    groups,
+    outputFiles,
+    sourcePath: loadedPdf?.filePath ?? "",
+    saveDirectory,
+    outputDirs,
+    applyDirToAll,
+    dirOverrides,
+    metaGroupDirs,
+  };
+
+  const activeGroups = activeOutputGroups(groups);
   const activeOutputFiles = outputFiles.filter((f) =>
     activeGroups.some((g) => g.id === f.groupId),
   );
 
-  // ── Initialize on mount ───────────────────────────────────────────────────
+  // ── Initialize on mount (and after Back → Configure) ──────────────────────
+  // Seeds only missing entries, so earlier filenames and folders survive.
   useEffect(() => {
     if (!loadedPdf) return;
-
-    const initialFiles: OutputFile[] = groups
-      .filter((g) => g.pageIndices.length > 0)
-      .map((g) => ({
-        groupId: g.id,
-        outputFileName: sanitizeOutputBaseName(g.name),
-        outputFilePath: "",
-      }));
-    setOutputFiles(initialFiles);
-
-    const initialDirs: Record<string, string> = {};
-    groups
-      .filter((g) => g.pageIndices.length > 0)
-      .forEach((g) => {
-        initialDirs[g.id] = saveDirectory;
-      });
-    setOutputDirs(initialDirs);
-
-    const initialMetaGroupDirs: Record<
-      string,
-      { applyToAll: boolean; dir: string }
-    > = {};
-    metaGroups.forEach((mg) => {
-      initialMetaGroupDirs[mg.id] = { applyToAll: false, dir: saveDirectory };
-    });
-    setMetaGroupDirs(initialMetaGroupDirs);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // ── Directory resolution ──────────────────────────────────────────────────
-  const getEffectiveDir = (group: PageGroup): string => {
-    if (dirOverrides.has(group.id)) return outputDirs[group.id] ?? "";
-
-    if (group.metaGroupId) {
-      const mgState = metaGroupDirs[group.metaGroupId];
-      if (mgState?.applyToAll) return mgState.dir;
-      return outputDirs[group.id] ?? "";
-    }
-
-    if (applyDirToAll) return saveDirectory;
-
-    return outputDirs[group.id] ?? "";
-  };
-
-  const toggleDirOverride = (groupId: string) => {
-    setDirOverrides((prev) => {
-      const next = new Set(prev);
-      if (next.has(groupId)) next.delete(groupId);
-      else next.add(groupId);
-      return next;
-    });
-  };
-
-  const setOutputDir = (groupId: string, dir: string) => {
-    setOutputDirs((prev) => ({ ...prev, [groupId]: dir }));
-    setSaveDirectory(dir);
-  };
+    ensureOutputConfig(groups, metaGroups, saveDirectory);
+  }, [loadedPdf, groups, metaGroups, saveDirectory, ensureOutputConfig]);
 
   const handleChooseDir = async (groupId: string) => {
     const hint = outputDirs[groupId] || saveDirectory || undefined;
     const dir = await window.electronAPI.chooseSaveDirectory(hint);
-    if (dir) setOutputDir(groupId, dir);
+    if (dir) setGroupOutputDir(groupId, dir);
   };
 
   const handleChooseDirForAll = async () => {
@@ -182,38 +154,33 @@ export function OutputConfig() {
       saveDirectory || undefined,
     );
     if (!dir) return;
-    const next: Record<string, string> = {};
-    activeGroups
-      .filter((g) => !g.metaGroupId)
-      .forEach((g) => {
-        next[g.id] = dir;
-      });
-    setOutputDirs((prev) => ({ ...prev, ...next }));
-    setSaveDirectory(dir);
+    setAllOutputDirs(
+      activeGroups.filter((g) => !g.metaGroupId).map((g) => g.id),
+      dir,
+    );
   };
 
   const handleChooseMetaGroupDir = async (metaGroupId: string) => {
     const current =
       metaGroupDirs[metaGroupId]?.dir || saveDirectory || undefined;
     const dir = await window.electronAPI.chooseSaveDirectory(current);
-    if (!dir) return;
-    setMetaGroupDirs((prev) => ({
-      ...prev,
-      [metaGroupId]: { ...prev[metaGroupId], dir },
-    }));
-    setSaveDirectory(dir);
+    if (dir) setMetaGroupDir(metaGroupId, dir);
   };
 
-  const fileNameFor = (groupId: string): string =>
-    activeOutputFiles.find((f) => f.groupId === groupId)?.outputFileName ?? "";
-
-  const buildSplitGroups = (): SplitGroup[] =>
-    activeGroups.map((g) => ({
-      groupId: g.id,
-      outputDir: getEffectiveDir(g),
-      baseName: fileNameFor(g.id),
-      pageIndices: g.pageIndices,
-    }));
+  // Turning off a meta group's shared folder also drops its members'
+  // per-card overrides, matching the previous local-state behavior.
+  const handleMetaGroupApplyToAll = (
+    metaGroupId: string,
+    memberGroups: PageGroup[],
+    applyToAll: boolean,
+  ) => {
+    setMetaGroupApplyToAll(metaGroupId, applyToAll);
+    if (!applyToAll) {
+      for (const group of memberGroups) {
+        if (dirOverrides.has(group.id)) toggleDirOverride(group.id);
+      }
+    }
+  };
 
   const runSplit = async (splitGroups: SplitGroup[], overwrite: boolean) => {
     if (!loadedPdf) return;
@@ -251,7 +218,7 @@ export function OutputConfig() {
   // overwrite on.
   const handleStart = async () => {
     if (!loadedPdf) return;
-    const splitGroups = buildSplitGroups();
+    const splitGroups = buildSplitGroups(config);
     setIsProcessing(true);
     let existingPaths: string[];
     try {
@@ -285,31 +252,12 @@ export function OutputConfig() {
 
   // Mirror of main's checks, so problems show on the cards instead of
   // failing the split.
-  const conflicts = findOutputConflicts(
-    activeGroups.map((g) => ({
-      groupId: g.id,
-      dir: getEffectiveDir(g),
-      base: sanitizeOutputBaseName(fileNameFor(g.id)),
-    })),
-    loadedPdf?.filePath ?? "",
-  );
-
-  const problemFor = (group: PageGroup): string | undefined => {
-    if (conflicts.empty.includes(group.id)) return "Enter a file name";
-    if (conflicts.matchesSource.includes(group.id)) {
-      return "This would overwrite the PDF you're splitting";
-    }
-    if (conflicts.duplicates.includes(group.id)) {
-      const base = sanitizeOutputBaseName(fileNameFor(group.id));
-      return `Two outputs are named '${outputFileName(base)}' in the same folder`;
-    }
-    return undefined;
-  };
+  const problems = outputProblems(config);
 
   const canStart =
     activeGroups.length > 0 &&
-    activeGroups.every((g) => !!getEffectiveDir(g)) &&
-    !hasOutputConflicts(conflicts);
+    activeGroups.every((g) => !!effectiveOutputDir(config, g)) &&
+    !hasOutputConflicts(problems.conflicts);
 
   // Not during render: setting store state while rendering is not allowed.
   useEffect(() => {
@@ -438,24 +386,13 @@ export function OutputConfig() {
                             <input
                               type="checkbox"
                               checked={mgState.applyToAll}
-                              onChange={(e) => {
-                                setMetaGroupDirs((prev) => ({
-                                  ...prev,
-                                  [metaGroup.id]: {
-                                    ...prev[metaGroup.id],
-                                    applyToAll: e.target.checked,
-                                  },
-                                }));
-                                if (!e.target.checked) {
-                                  setDirOverrides((prev) => {
-                                    const next = new Set(prev);
-                                    mgActiveGroups.forEach((g) =>
-                                      next.delete(g.id),
-                                    );
-                                    return next;
-                                  });
-                                }
-                              }}
+                              onChange={(e) =>
+                                handleMetaGroupApplyToAll(
+                                  metaGroup.id,
+                                  mgActiveGroups,
+                                  e.target.checked,
+                                )
+                              }
                               className="w-3 h-3 rounded accent-[var(--acc)] cursor-pointer"
                             />
                             <span className="text-ink-4 group-hover/toggle:text-ink-2 text-xs transition-colors">
@@ -498,11 +435,11 @@ export function OutputConfig() {
                             outputFile={activeOutputFiles.find(
                               (f) => f.groupId === group.id,
                             )}
-                            effectiveDir={getEffectiveDir(group)}
+                            effectiveDir={effectiveOutputDir(config, group)}
                             outputDirs={outputDirs}
                             dirOverrides={dirOverrides}
                             applyDirToAll={mgState.applyToAll}
-                            problem={problemFor(group)}
+                            problem={problems.byGroup[group.id]}
                             onUpdateFileName={(val) =>
                               updateOutputFile(group.id, {
                                 outputFileName: val,
@@ -540,7 +477,7 @@ export function OutputConfig() {
                           checked={applyDirToAll}
                           onChange={(e) => {
                             setApplyDirToAll(e.target.checked);
-                            if (!e.target.checked) setDirOverrides(new Set());
+                            if (!e.target.checked) clearDirOverrides();
                           }}
                           className="w-3 h-3 rounded accent-[var(--acc)] cursor-pointer"
                         />
@@ -580,11 +517,11 @@ export function OutputConfig() {
                         outputFile={activeOutputFiles.find(
                           (f) => f.groupId === group.id,
                         )}
-                        effectiveDir={getEffectiveDir(group)}
+                        effectiveDir={effectiveOutputDir(config, group)}
                         outputDirs={outputDirs}
                         dirOverrides={dirOverrides}
                         applyDirToAll={applyDirToAll}
-                        problem={problemFor(group)}
+                        problem={problems.byGroup[group.id]}
                         onUpdateFileName={(val) =>
                           updateOutputFile(group.id, { outputFileName: val })
                         }

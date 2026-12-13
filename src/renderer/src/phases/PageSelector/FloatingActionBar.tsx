@@ -4,6 +4,10 @@ import { useShallow } from "zustand/shallow";
 import { usePdfStore } from "../../store/usePdfStore";
 import { X, Plus, Trash2 } from "lucide-react";
 import { isInteractiveTarget, isTypingTarget } from "../../lib/keyboard";
+import {
+  commonGroupFor,
+  hasAssignedPages as anyGroupHasSelectedPages,
+} from "../../lib/groupList";
 
 interface FloatingActionBarProps {
   visible: boolean;
@@ -45,13 +49,11 @@ export function FloatingActionBar({
     [selectedPageIndices],
   );
 
-  const commonGroup =
-    selected.length > 0
-      ? groups.find((g) => selected.every((p) => g.pageIndices.includes(p)))
-      : undefined;
+  const commonGroup = commonGroupFor(selected, groups);
 
-  const hasAssignedPages = groups.some((g) =>
-    g.pageIndices.some((p) => selectedPageIndices.has(p)),
+  const hasAssignedPages = anyGroupHasSelectedPages(
+    selectedPageIndices,
+    groups,
   );
 
   const startRename = useCallback((groupId: string, currentName: string) => {

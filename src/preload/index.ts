@@ -1,70 +1,68 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import type {
-  SplitPdfParams,
-  SplitPdfResult,
-  SplitProgressEvent,
-  SavePdfParams,
-  SavePdfResult,
-  OpenedFile,
-  OutputTarget,
-} from "../shared/types";
+import {
+  IPC,
+  type IpcChannel,
+  type IpcEventMap,
+  type IpcInvokeMap,
+  type RendererApi,
+} from "../shared/ipc";
+import type { OpenedFile } from "../shared/types";
 
-const api = {
+// Derived from the event map without repeating the channel literal.
+type SplitProgressPayload = IpcEventMap[typeof IPC.splitProgress];
+
+// Every invoke goes through this one typed wrapper, so a channel that isn't
+// in the contract (or arguments of the wrong shape) fails to compile.
+function invoke<K extends IpcChannel>(
+  channel: K,
+  ...args: IpcInvokeMap[K]["args"]
+): Promise<IpcInvokeMap[K]["result"]> {
+  return ipcRenderer.invoke(channel, ...args);
+}
+
+const api: RendererApi = {
   platform: process.platform,
 
-  openPdfDialog: (): Promise<string | null> =>
-    ipcRenderer.invoke("open-pdf-dialog"),
+  openPdfDialog: () => invoke(IPC.openPdfDialog),
 
-  getPdfInfo: (
-    filePath: string,
-  ): Promise<{ pageCount: number; fileSizeBytes: number }> =>
-    ipcRenderer.invoke("get-pdf-info", filePath),
+  getPdfInfo: (filePath) => invoke(IPC.getPdfInfo, filePath),
 
-  readPdfFile: (filePath: string): Promise<Uint8Array> =>
-    ipcRenderer.invoke("read-pdf-file", filePath),
+  readPdfFile: (filePath) => invoke(IPC.readPdfFile, filePath),
 
   // Bytes are read immediately: files dragged from a browser or email client
   // live in a temp dir that can disappear right after the drop.
   openDroppedFile: async (file: File): Promise<OpenedFile> => {
     const path = webUtils.getPathForFile(file);
     const bytes = new Uint8Array(await file.arrayBuffer());
-    return ipcRenderer.invoke("register-dropped-file", {
-      path,
-      bytes,
-      name: file.name,
-    });
+    return invoke(IPC.registerDroppedFile, { path, bytes, name: file.name });
   },
 
-  chooseSaveDirectory: (defaultPath?: string): Promise<string | null> =>
-    ipcRenderer.invoke("choose-save-directory", defaultPath),
+  chooseSaveDirectory: (defaultPath) =>
+    invoke(IPC.chooseSaveDirectory, defaultPath),
 
-  checkOutputConflicts: (targets: OutputTarget[]): Promise<string[]> =>
-    ipcRenderer.invoke("check-output-conflicts", targets),
+  checkOutputConflicts: (targets) => invoke(IPC.checkOutputConflicts, targets),
 
-  splitPdf: (params: SplitPdfParams): Promise<SplitPdfResult> =>
-    ipcRenderer.invoke("split-pdf", params),
+  splitPdf: (params) => invoke(IPC.splitPdf, params),
 
-  savePdf: (params: SavePdfParams): Promise<SavePdfResult> =>
-    ipcRenderer.invoke("save-pdf", params),
+  savePdf: (params) => invoke(IPC.savePdf, params),
 
-  openPath: (pathToOpen: string): Promise<void> =>
-    ipcRenderer.invoke("open-path", pathToOpen),
+  openPath: (pathToOpen) => invoke(IPC.openPath, pathToOpen),
 
   onSplitProgress: (
-    callback: (event: SplitProgressEvent) => void,
+    callback: (event: SplitProgressPayload) => void,
   ): (() => void) => {
+    const channel = IPC.splitProgress;
     const handler = (
       _: Electron.IpcRendererEvent,
-      data: SplitProgressEvent,
+      data: SplitProgressPayload,
     ): void => callback(data);
-    ipcRenderer.on("split-progress", handler);
-    return () => ipcRenderer.removeListener("split-progress", handler);
+    ipcRenderer.on(channel, handler);
+    return () => ipcRenderer.removeListener(channel, handler);
   },
 
-  getDemoPdfPath: (): Promise<string> =>
-    ipcRenderer.invoke("get-demo-pdf-path"),
+  getDemoPdfPath: () => invoke(IPC.getDemoPdfPath),
 
-  getAppVersion: (): Promise<string> => ipcRenderer.invoke("get-app-version"),
+  getAppVersion: () => invoke(IPC.getAppVersion),
 };
 
 // contextIsolation is always enabled (see the main-process webPreferences), so

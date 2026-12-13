@@ -9,6 +9,10 @@ import { ColorPicker } from "../../components/ColorPicker";
 import { useInlineRename } from "../../lib/useInlineRename";
 import { useClickOutside } from "../../lib/useClickOutside";
 import {
+  metaGroupCandidates,
+  ungroupedGroups as listUngroupedGroups,
+} from "../../lib/groupList";
+import {
   AlertTriangle,
   Plus,
   FolderPlus,
@@ -49,7 +53,7 @@ export function GroupPanel() {
   const assignedPages = new Set(groups.flatMap((g) => g.pageIndices));
   const unassignedCount = pages.length - assignedPages.size;
 
-  const ungroupedGroups = groups.filter((g) => g.metaGroupId === null);
+  const ungroupedGroups = listUngroupedGroups(groups);
 
   return (
     <div className="flex flex-col h-full" data-tour="group-panel-inner">
@@ -78,7 +82,7 @@ export function GroupPanel() {
                 <MetaGroupSection
                   metaGroup={metaGroup}
                   groups={mgGroups}
-                  ungroupedGroups={ungroupedGroups}
+                  allGroups={groups}
                   allMetaGroups={metaGroups}
                   onRemoveMetaGroup={() => removeMetaGroup(metaGroup.id)}
                   onUpdateMetaGroup={(updates) =>
@@ -181,7 +185,7 @@ export function GroupPanel() {
 interface MetaGroupSectionProps {
   metaGroup: MetaGroup;
   groups: PageGroup[];
-  ungroupedGroups: PageGroup[];
+  allGroups: PageGroup[];
   allMetaGroups: MetaGroup[];
   onRemoveMetaGroup: () => void;
   onUpdateMetaGroup: (updates: Partial<Omit<MetaGroup, "id">>) => void;
@@ -195,7 +199,7 @@ interface MetaGroupSectionProps {
 function MetaGroupSection({
   metaGroup,
   groups,
-  ungroupedGroups,
+  allGroups,
   allMetaGroups,
   onRemoveMetaGroup,
   onUpdateMetaGroup,
@@ -216,7 +220,8 @@ function MetaGroupSection({
 
   // Output files that can belong to this group: its current members (shown
   // pre-ticked) plus any ungrouped files. Files in *other* groups are excluded.
-  const candidates = [...groups, ...ungroupedGroups];
+  const ungrouped = listUngroupedGroups(allGroups);
+  const candidates = metaGroupCandidates(allGroups, metaGroup.id);
 
   const openChecklist = (): void => {
     setPendingIds(new Set(groups.map((g) => g.id)));
@@ -235,7 +240,7 @@ function MetaGroupSection({
     for (const m of groups) {
       if (!pendingIds.has(m.id)) onAssignToMetaGroup(m.id, null); // removed
     }
-    for (const c of ungroupedGroups) {
+    for (const c of ungrouped) {
       if (pendingIds.has(c.id)) onAssignToMetaGroup(c.id, metaGroup.id); // added
     }
     setShowChecklist(false);
