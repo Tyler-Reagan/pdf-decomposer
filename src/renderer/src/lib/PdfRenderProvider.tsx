@@ -120,10 +120,10 @@ function createStore(): {
         Math.max(1, Math.round(viewport.width)),
         Math.max(1, Math.round(viewport.height)),
       );
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("no 2d context");
+      // pdfjs 6 takes the canvas itself and creates its own 2d context. It is
+      // typed for HTMLCanvasElement but only uses the shared canvas API.
       await page.render({
-        canvasContext: ctx as unknown as CanvasRenderingContext2D,
+        canvas: canvas as unknown as HTMLCanvasElement,
         viewport,
       }).promise;
       return canvas.transferToImageBitmap();
@@ -259,7 +259,7 @@ function createStore(): {
       .then((buf) => pdfjs.getDocument({ data: new Uint8Array(buf) }).promise)
       .then((loaded) => {
         if (token !== loadToken) {
-          loaded.destroy();
+          void loaded.loadingTask.destroy();
           return;
         }
         doc = loaded;
@@ -292,7 +292,7 @@ function createStore(): {
 
   function dispose(): void {
     loadToken++; // invalidate in-flight renders/loads
-    doc?.destroy();
+    void doc?.loadingTask.destroy();
     doc = null;
     fatalError = false;
     isRendering = false;
