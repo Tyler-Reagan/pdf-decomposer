@@ -56,8 +56,8 @@ importers:
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.2(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.1))
       '@types/electron-window-state':
-        specifier: ^2.0.34
-        version: 2.0.34(supports-color@7.2.0)
+        specifier: ^5.0.2
+        version: 5.0.2
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -1033,8 +1033,9 @@ packages:
   '@types/deep-eql@4.0.2':
     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
 
-  '@types/electron-window-state@2.0.34':
-    resolution: {integrity: sha512-pOJfzi9uoBF9kJa47EXQCizR8g/7gnKs9jLJMMHAWv+oVYVM6Nmgt8/I85z+cdahc9Nn4/f+mHZ7m0sWg0Prbw==}
+  '@types/electron-window-state@5.0.2':
+    resolution: {integrity: sha512-7+aVlr272+whGu3vYMo0tt0HGYRS2GfLs+0dl6zTurot0wh3fb58BUc4p4ezoNiQbS+dDmDndCle8HKePfgW+g==}
+    deprecated: This is a stub types definition. electron-window-state provides its own type definitions, so you do not need this installed.
 
   '@types/esrecurse@4.3.1':
     resolution: {integrity: sha512-xJBAbDifo5hpffDBuHl0Y8ywswbiAp/Wi7Y/GtAgSlZyIABppyurxVueOPE8LUQOxdlgi6Zqce7uoEpqNTeiUw==}
@@ -3662,11 +3663,9 @@ snapshots:
 
   '@types/deep-eql@4.0.2': {}
 
-  '@types/electron-window-state@2.0.34(supports-color@7.2.0)':
+  '@types/electron-window-state@5.0.2':
     dependencies:
-      electron: 45.7.0(supports-color@7.2.0)
-    transitivePeerDependencies:
-      - supports-color
+      electron-window-state: 5.0.3
 
   '@types/esrecurse@4.3.1': {}
 
