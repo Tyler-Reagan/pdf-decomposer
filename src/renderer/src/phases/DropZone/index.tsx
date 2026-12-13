@@ -83,7 +83,7 @@ export function DropZone() {
         </div>
 
         {/* Drop area */}
-        <motion.div
+        <div
           data-tour="drop-zone"
           onDragOver={(e) => {
             e.preventDefault();
@@ -92,7 +92,7 @@ export function DropZone() {
           onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
           onClick={!isLoading ? handleFileSelect : undefined}
-          animate={{
+          style={{
             borderColor: isDragging
               ? "var(--color-accent)"
               : "var(--color-border-strong)",
@@ -100,8 +100,7 @@ export function DropZone() {
               ? "var(--color-accent-hover)"
               : "var(--surf-1)",
           }}
-          transition={{ duration: 0.15 }}
-          className="border-2 border-dashed rounded-2xl p-16 flex flex-col items-center gap-5 cursor-pointer select-none"
+          className="border-2 border-dashed rounded-2xl p-16 flex flex-col items-center gap-5 cursor-pointer select-none transition-colors duration-150"
         >
           {isLoading ? (
             <LoadingSpinner />
@@ -121,7 +120,7 @@ export function DropZone() {
               </div>
             </>
           )}
-        </motion.div>
+        </div>
 
         {/* Features */}
         <div className="grid grid-cols-3 gap-4 mt-8">
