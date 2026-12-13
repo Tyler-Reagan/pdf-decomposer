@@ -1,10 +1,5 @@
 export type AppPhase =
-  | "drop"
-  | "selecting"
-  | "configuring"
-  | "processing"
-  | "complete"
-  | "error";
+  "drop" | "selecting" | "configuring" | "processing" | "complete" | "error";
 
 const PHASE_SEQUENCE = [
   "drop",
