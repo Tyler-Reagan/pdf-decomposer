@@ -3,7 +3,7 @@
   "version": "1.5.8",
   "description": "Split PDFs into multiple smaller PDFs by visual page selection",
   "main": "./out/main/index.js",
-  "author": "PDF Decomposer",
+  "author": "Tyler Reagan",
   "license": "MIT",
   "scripts": {
     "build": "node scripts/build-demo-pdf.cjs && electron-vite build",
