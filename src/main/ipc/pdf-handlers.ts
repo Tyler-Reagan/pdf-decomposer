@@ -56,9 +56,10 @@ export function registerPdfHandlers(): void {
         pdf = await PDFDocument.load(await fs.readFile(filePath));
       } catch (err) {
         if (err instanceof EncryptedPDFError)
-          throw new Error(ENCRYPTED_MESSAGE);
+          throw new Error(ENCRYPTED_MESSAGE, { cause: err });
         throw new Error(
           `Failed to read PDF: ${err instanceof Error ? err.message : String(err)}`,
+          { cause: err },
         );
       }
       if (pdf.isEncrypted) throw new Error(ENCRYPTED_MESSAGE);
@@ -74,6 +75,7 @@ export function registerPdfHandlers(): void {
     } catch (err) {
       throw new Error(
         `Failed to read file: ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err },
       );
     }
   });

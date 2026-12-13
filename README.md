@@ -26,27 +26,27 @@ Download the latest release from the [Releases](../../releases) page:
 
 ## Development
 
-**Prerequisites:** Node.js 22+
+**Prerequisites:** Node.js 22+ and [pnpm](https://pnpm.io/installation) (the exact version is pinned in `packageManager`; recent pnpm installs it automatically)
 
 ```bash
-npm install
-npm run dev
+pnpm install
+pnpm dev
 ```
 
 ### Scripts
 
-| Script                 | What it does                                                       |
-| ---------------------- | ------------------------------------------------------------------ |
-| `npm run dev`          | Start the app in development mode with hot reload                  |
-| `npm run build`        | Build the demo PDF and transpile main/preload/renderer into `out/` |
-| `npm run dist`         | Build and package for the current platform into `dist/`            |
-| `npm run dist:win`     | Build and package the Windows NSIS installer                       |
-| `npm test`             | Run the unit tests (Vitest)                                        |
-| `npm run lint`         | Lint with ESLint                                                   |
-| `npm run typecheck`    | Type-check the main/preload and renderer projects                  |
-| `npm run knip`         | Report unused files, exports, and dependencies                     |
-| `npm run format`       | Format the repo with Prettier                                      |
-| `npm run format:check` | Check formatting without writing                                   |
+| Script              | What it does                                                       |
+| ------------------- | ------------------------------------------------------------------ |
+| `pnpm dev`          | Start the app in development mode with hot reload                  |
+| `pnpm build`        | Build the demo PDF and transpile main/preload/renderer into `out/` |
+| `pnpm dist`         | Build and package for the current platform into `dist/`            |
+| `pnpm dist:win`     | Build and package the Windows NSIS installer                       |
+| `pnpm test`         | Run the unit tests (Vitest)                                        |
+| `pnpm lint`         | Lint with ESLint                                                   |
+| `pnpm typecheck`    | Type-check the main/preload and renderer projects                  |
+| `pnpm knip`         | Report unused files, exports, and dependencies                     |
+| `pnpm format`       | Format the repo with Prettier                                      |
+| `pnpm format:check` | Check formatting without writing                                   |
 
 ## CI / Releases
 

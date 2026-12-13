@@ -26,7 +26,11 @@ export default tseslint.config(
       },
     },
     rules: {
-      ...reactHooks.configs.recommended.rules,
+      // eslint-plugin-react-hooks 7's `recommended` also enables React
+      // Compiler rules (set-state-in-effect, refs, ...). The app does not use
+      // the compiler, so keep the two classic rules it enforced before.
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "warn",
       // TypeScript already resolves identifiers; no-undef just adds noise.
       "no-undef": "off",
       "@typescript-eslint/no-unused-vars": [
