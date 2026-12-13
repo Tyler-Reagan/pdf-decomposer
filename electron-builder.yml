@@ -1,6 +1,6 @@
 appId: com.pdfdecomposer.app
 productName: PDF Decomposer
-copyright: Copyright © 2025 PDF Decomposer
+copyright: Copyright © 2026 Tyler Reagan
 directories:
   buildResources: resources
   output: dist
@@ -28,6 +28,8 @@ electronFuses:
 win:
   requestedExecutionLevel: asInvoker
   signtoolOptions:
+    # Only used when a Windows signing cert is configured (WIN_CSC_LINK); it
+    # must then match that certificate's subject name exactly.
     publisherName: PDF Decomposer
   target:
     - target: nsis
