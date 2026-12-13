@@ -42,7 +42,7 @@ export interface PdfInfo {
   fileSizeBytes: number;
 }
 
-export interface SavePdfPageSpec {
+interface SavePdfPageSpec {
   originalIndex: number;
   rotationDelta: 0 | 90 | 180 | 270; // added to page's existing getRotation()
 }
