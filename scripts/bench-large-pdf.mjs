@@ -2,8 +2,8 @@
 // Synthetic large-PDF benchmark for the main-process split/save paths.
 // Run with `pnpm bench:pdf` (or `node scripts/bench-large-pdf.mjs`).
 // Fixtures are generated in a temp dir and removed afterwards; no large PDF
-// binaries are committed. Renderer metrics (time-to-first-thumbnail, scroll
-// smoothness, heap) are measured manually under `pnpm dev` (see PR 2 notes).
+// binaries are committed. Renderer behaviour (time-to-first-thumbnail, scroll
+// smoothness, heap) is not measured here; see PR 2 notes for the limits.
 
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -107,6 +107,11 @@ async function runBenchmark({
   const outDir = path.join(workDir, `${name}-split`);
   await fs.mkdir(outDir, { recursive: true });
 
+  // Same work as the `get-pdf-info` IPC handler: read the file, parse it.
+  const info = await timed(() =>
+    fs.readFile(filePath).then((bytes) => PDFDocument.load(bytes)),
+  );
+
   const split = await timed(() =>
     splitPdf({
       sourcePath: filePath,
@@ -152,6 +157,9 @@ async function runBenchmark({
     `${name}: ${pages} pages, source ${(size / 1048576).toFixed(1)} MB`,
   );
   console.log(
+    `  get-pdf-info load: ${info.ms.toFixed(0)} ms (${info.value.getPageCount()} pages)`,
+  );
+  console.log(
     `  splitPdf: ${split.ms.toFixed(0)} ms -> ${split.value.outputPaths.length} files`,
   );
   console.log(
@@ -163,14 +171,15 @@ async function main() {
   const workDir = await fs.mkdtemp(
     path.join(os.tmpdir(), "pdf-decomposer-bench-"),
   );
-  const server = await createServer({
-    configFile: false,
-    root: process.cwd(),
-    appType: "custom",
-    logLevel: "error",
-    server: { middlewareMode: true },
-  });
+  let server;
   try {
+    server = await createServer({
+      configFile: false,
+      root: process.cwd(),
+      appType: "custom",
+      logLevel: "error",
+      server: { middlewareMode: true },
+    });
     const { splitPdf } = await server.ssrLoadModule(
       "/src/main/utils/pdf-splitter.ts",
     );
@@ -199,7 +208,7 @@ async function main() {
       });
     }
   } finally {
-    await server.close();
+    await server?.close();
     await fs.rm(workDir, { recursive: true, force: true });
   }
 }
