@@ -20,14 +20,13 @@ export function useInlineRename(
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    setValue(currentName);
-  }, [currentName]);
-
-  useEffect(() => {
     if (isEditing) inputRef.current?.select();
   }, [isEditing]);
 
-  const start = useCallback(() => setIsEditing(true), []);
+  const start = useCallback(() => {
+    setValue(currentName);
+    setIsEditing(true);
+  }, [currentName]);
 
   const commit = useCallback(() => {
     const trimmed = value.trim();

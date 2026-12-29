@@ -18,17 +18,26 @@
   --bdr: oklch(0.36 0.013 232);
   --bdr-hi: oklch(0.48 0.013 232);
   /* Accent — true blue (Office Blue territory), not purple-leaning indigo */
-  --acc: oklch(0.56 0.19 232);
+  /* --acc fills/rings (white text 4.69:1); --acc-fg is for accent-coloured text */
+  --acc: oklch(0.53 0.19 232);
   --acc-hi: oklch(0.63 0.18 232);
+  --acc-hover: oklch(0.5 0.19 232);
   --acc-dk: oklch(0.47 0.19 232);
+  --acc-fg: oklch(0.75 0.15 232);
   /* Text */
   --ink-1: oklch(0.93 0.006 232);
-  --ink-2: oklch(0.72 0.012 232);
-  --ink-3: oklch(0.54 0.01 232);
-  --ink-4: oklch(0.42 0.01 232);
+  --ink-2: oklch(0.82 0.012 232);
+  --ink-3: oklch(0.8 0.01 232);
+  --ink-4: oklch(0.79 0.01 232);
   /* Warning — amber, legible on dark surfaces */
   --warn: oklch(0.83 0.14 85);
   --warn-icon: #f59e0b;
+  /* Danger/status */
+  --danger: oklch(0.74 0.16 25);
+  --danger-solid: oklch(0.52 0.19 25);
+  --danger-solid-hover: oklch(0.49 0.19 25);
+  --danger-solid-active: oklch(0.45 0.19 25);
+  --success: oklch(0.75 0.15 155);
 
   /* Legacy aliases — referenced inline by DropZone motion.animate */
   --color-surface-1: var(--surf-1);
@@ -61,14 +70,21 @@
   --bdr-hi: oklch(0.67 0.01 232);
   --acc: oklch(0.49 0.19 232);
   --acc-hi: oklch(0.56 0.19 232);
+  --acc-hover: oklch(0.45 0.19 232);
   --acc-dk: oklch(0.41 0.19 232);
+  --acc-fg: oklch(0.46 0.17 232);
   --ink-1: oklch(0.17 0.008 232);
   --ink-2: oklch(0.37 0.012 232);
   --ink-3: oklch(0.4 0.01 232);
-  --ink-4: oklch(0.54 0.01 232);
+  --ink-4: oklch(0.45 0.01 232);
   /* Warning — amber darkened for legibility on light surfaces */
-  --warn: oklch(0.52 0.14 55);
-  --warn-icon: oklch(0.52 0.14 55);
+  --warn: oklch(0.47 0.14 55);
+  --warn-icon: oklch(0.47 0.14 55);
+  --danger: oklch(0.48 0.19 25);
+  --danger-solid: oklch(0.5 0.19 25);
+  --danger-solid-hover: oklch(0.46 0.19 25);
+  --danger-solid-active: oklch(0.42 0.19 25);
+  --success: oklch(0.46 0.13 155);
 
   --color-accent: var(--acc);
   --color-accent-muted: oklch(0.49 0.19 232 / 0.1);
@@ -88,12 +104,19 @@
   --color-bdr-hi: var(--bdr-hi);
   --color-acc: var(--acc);
   --color-acc-hi: var(--acc-hi);
+  --color-acc-hover: var(--acc-hover);
   --color-acc-dk: var(--acc-dk);
+  --color-acc-fg: var(--acc-fg);
   --color-ink-1: var(--ink-1);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
   --color-ink-4: var(--ink-4);
   --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-solid-hover: var(--danger-solid-hover);
+  --color-danger-solid-active: var(--danger-solid-active);
+  --color-success: var(--success);
 }
 
 @layer base {
@@ -142,5 +165,30 @@
 
   ::-webkit-scrollbar-thumb:hover {
     background: var(--ctrl-hi);
+  }
+
+  :where(
+    button,
+    a,
+    input,
+    select,
+    textarea,
+    [role="option"],
+    [role="listbox"],
+    [role="menuitem"]
+  ):focus-visible {
+    outline: 2px solid var(--acc-fg);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

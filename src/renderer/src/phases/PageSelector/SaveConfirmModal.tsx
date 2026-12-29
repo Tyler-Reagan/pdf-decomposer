@@ -28,8 +28,8 @@ export function SaveConfirmModal({
         className="bg-surf-2 border border-bdr-hi rounded-xl shadow-2xl w-96 p-5"
       >
         <div className="flex items-start gap-3 mb-3">
-          <div className="w-9 h-9 rounded-full bg-red-500/15 flex items-center justify-center flex-shrink-0">
-            <AlertTriangle size={16} strokeWidth={2} className="text-red-500" />
+          <div className="w-9 h-9 rounded-full bg-danger/15 flex items-center justify-center flex-shrink-0">
+            <AlertTriangle size={16} strokeWidth={2} className="text-danger" />
           </div>
           <div>
             <h3 id={titleId} className="text-ink-1 font-semibold text-sm">

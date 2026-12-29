@@ -75,7 +75,7 @@ export function DropZone() {
         <div className="text-center mb-10">
           <h1 className="text-4xl font-bold tracking-tight mb-2">
             <span className="text-ink-1">PDF </span>
-            <span className="text-acc">Decomposer</span>
+            <span className="text-acc-fg">Decomposer</span>
           </h1>
           <p className="text-ink-3 text-lg">
             Split any PDF into multiple files by page range
@@ -84,6 +84,11 @@ export function DropZone() {
 
         {/* Drop area */}
         <div
+          role="button"
+          tabIndex={isLoading ? -1 : 0}
+          aria-label="Choose a PDF file"
+          aria-disabled={isLoading || undefined}
+          aria-busy={isLoading || undefined}
           data-tour="drop-zone"
           onDragOver={(e) => {
             e.preventDefault();
@@ -92,6 +97,13 @@ export function DropZone() {
           onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
           onClick={!isLoading ? handleFileSelect : undefined}
+          onKeyDown={(e) => {
+            if (isLoading) return;
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              void handleFileSelect();
+            }
+          }}
           style={{
             borderColor: isDragging
               ? "var(--color-accent)"
@@ -130,7 +142,7 @@ export function DropZone() {
               className="bg-surf-1/50 rounded-xl p-4 text-center border border-bdr cursor-default"
             >
               <div className="flex justify-center mb-2">
-                <Icon size={20} className="text-acc" />
+                <Icon size={20} className="text-acc-fg" />
               </div>
               <div className="text-ink-1 text-sm font-medium">{label}</div>
               <div className="text-ink-3 text-xs mt-1">{desc}</div>
@@ -142,7 +154,7 @@ export function DropZone() {
         <div className="text-center mt-6">
           <button
             onClick={() => setTourActive(true)}
-            className="text-ink-3 text-sm hover:text-acc transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-acc rounded px-1"
+            className="text-ink-3 text-sm hover:text-acc-fg transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-acc rounded px-1"
           >
             Take a tour →
           </button>
@@ -198,8 +210,9 @@ function UploadIcon({ dragging }: { dragging: boolean }) {
 
 function LoadingSpinner() {
   return (
-    <div className="flex flex-col items-center gap-4 py-4">
+    <div role="status" className="flex flex-col items-center gap-4 py-4">
       <motion.div
+        aria-hidden="true"
         className="w-12 h-12 border-4 border-bdr border-t-acc rounded-full"
         animate={{ rotate: 360 }}
         transition={{ duration: 0.7, repeat: Infinity, ease: "linear" }}

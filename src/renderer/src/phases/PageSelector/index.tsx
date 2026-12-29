@@ -91,10 +91,20 @@ export function PageSelector() {
     y: number;
   } | null>(null);
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
-  const [showSaveGate, setShowSaveGate] = useState(false);
+  const [saveGatePages, setSaveGatePages] = useState<typeof pages | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Clamp the preview cursor back in bounds whenever a delete shrinks the
+  // array out from under it (adjusted during render, not in an effect).
+  const [prevPageCount, setPrevPageCount] = useState(pages.length);
+  if (pages.length !== prevPageCount) {
+    setPrevPageCount(pages.length);
+    if (webviewPage > pages.length - 1) {
+      setWebviewPage(Math.max(0, pages.length - 1));
+    }
+  }
 
   const [lasso, setLasso] = useState<{
     x: number;
@@ -114,24 +124,13 @@ export function PageSelector() {
   const autoScrollRafRef = useRef<number | null>(null);
   const mousePositionRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  const stableNodeRefCallbacks = useRef<
-    Map<number, (el: HTMLDivElement | null) => void>
-  >(new Map());
-  const getNodeRef = useCallback((pageIndex: number) => {
-    if (!stableNodeRefCallbacks.current.has(pageIndex)) {
-      stableNodeRefCallbacks.current.set(
-        pageIndex,
-        (el: HTMLDivElement | null) => {
-          if (el) nodeRefs.current.set(pageIndex, el);
-          else {
-            nodeRefs.current.delete(pageIndex);
-            stableNodeRefCallbacks.current.delete(pageIndex);
-          }
-        },
-      );
-    }
-    return stableNodeRefCallbacks.current.get(pageIndex)!;
-  }, []);
+  const setNodeRef = useCallback(
+    (position: number, el: HTMLDivElement | null) => {
+      if (el) nodeRefs.current.set(position, el);
+      else nodeRefs.current.delete(position);
+    },
+    [],
+  );
 
   const handleDividerMouseDown = useSplitPaneResize({
     leftRef: webviewPanelRef,
@@ -165,13 +164,11 @@ export function PageSelector() {
       // Only the primary button selects/lassos; right-click keeps the
       // selection for the context menu.
       if (e.button !== 0) return;
-      // preventDefault below stops the click from moving focus, so drop it
-      // from whatever control had it; otherwise that control keeps owning
-      // Enter/arrows/Delete and the grid shortcuts never fire.
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
-      }
+      // Keep keyboard focus on the grid listbox so arrows, Enter and Delete
+      // apply to pages rather than to whichever control had focus before.
       e.preventDefault();
+      scrollContainerRef.current?.focus({ preventScroll: true });
+      cursorRef.current = pageIndex;
 
       if (e.shiftKey && lastClickIndexRef.current !== null) {
         // Shift-click extends the selection: keep what was already selected.
@@ -404,7 +401,7 @@ export function PageSelector() {
   // A temp copy goes through the native Save As dialog, which is its own
   // confirmation and never touches the original.
   const handleSaveClick = useCallback(() => {
-    setShowSaveGate(false);
+    setSaveGatePages(null);
     if (isTemporaryCopy) void runSave();
     else setConfirmSaveOpen(true);
   }, [isTemporaryCopy, runSave]);
@@ -413,17 +410,6 @@ export function PageSelector() {
     setConfirmSaveOpen(false);
     void runSave();
   }, [runSave]);
-
-  // Once deletions are pending, arrow-key/webview navigation must operate on
-  // current position (this array has no gaps) rather than the original page
-  // count — otherwise arrow-keying across a deleted-but-unsaved page leaves
-  // focus with nothing to land on. Clamp the cursor back in bounds whenever
-  // a delete shrinks the array out from under it.
-  useEffect(() => {
-    if (webviewPage > pages.length - 1) {
-      setWebviewPage(Math.max(0, pages.length - 1));
-    }
-  }, [pages.length, webviewPage]);
 
   // Keep the synchronous cursor in step with mouse/lasso-driven page changes.
   useEffect(() => {
@@ -463,13 +449,39 @@ export function PageSelector() {
     return () => window.removeEventListener("keydown", handler);
   }, [totalPages, setSelectedPageIndices]);
 
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
+  const openContextMenu = useCallback(
+    (pageId: string, x: number, y: number) => {
+      if (saving) return;
+      setContextMenu({ pageId, x, y });
+    },
+    [saving],
+  );
+
+  // The Context Menu key / Shift+F10 opens the page menu at the focused page.
+  const handleGridKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
+      const page = pages[webviewPage];
+      if (!page) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = nodeRefs.current.get(webviewPage)?.getBoundingClientRect();
+      openContextMenu(
+        page.pageId,
+        rect ? rect.left + rect.width / 2 : 0,
+        rect ? rect.bottom : 0,
+      );
+    },
+    [pages, webviewPage, openContextMenu],
+  );
+
+  // A save that completes (or undoing back to clean) closes the gate; tie
+  // it to the page-list identity so a later edit can't reopen a stale gate.
+  const showSaveGate = dirty && saveGatePages === pages;
   const saveGateRef = useRef<HTMLDivElement>(null);
-  const closeSaveGate = useCallback(() => setShowSaveGate(false), []);
+  const closeSaveGate = useCallback(() => setSaveGatePages(null), []);
   useClickOutside(saveGateRef, closeSaveGate, showSaveGate);
-  // A save that completes (or undoing back to clean) closes the gate.
-  useEffect(() => {
-    if (!dirty) setShowSaveGate(false);
-  }, [dirty]);
   useEffect(() => {
     if (!showSaveGate) return;
     const onKey = (e: KeyboardEvent): void => {
@@ -478,7 +490,7 @@ export function PageSelector() {
       // shouldn't also clear the page selection.
       e.preventDefault();
       e.stopImmediatePropagation();
-      setShowSaveGate(false);
+      setSaveGatePages(null);
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () =>
@@ -520,6 +532,7 @@ export function PageSelector() {
           }}
           className="text-ink-3 hover:text-ink-2 transition-colors cursor-pointer"
           title="Back"
+          aria-label="Back"
         >
           <ChevronLeft size={20} strokeWidth={2} />
         </button>
@@ -553,7 +566,9 @@ export function PageSelector() {
             aria-haspopup={dirty ? "dialog" : undefined}
             onClick={() => {
               if (dirty) {
-                setShowSaveGate((v) => !v);
+                setSaveGatePages((current) =>
+                  current === pages ? null : pages,
+                );
                 return;
               }
               if (canContinue) setPhase("configuring");
@@ -571,11 +586,11 @@ export function PageSelector() {
       </div>
 
       {saveError && (
-        <div className="px-6 py-2 bg-red-500/10 border-b border-red-500/20 text-red-500 text-xs flex items-center justify-between flex-shrink-0">
+        <div className="px-6 py-2 bg-danger/10 border-b border-danger/20 text-danger text-xs flex items-center justify-between flex-shrink-0">
           <span>{saveError}</span>
           <button
             onClick={() => setSaveError(null)}
-            className="text-red-500 hover:text-red-400 cursor-pointer"
+            className="text-danger hover:text-danger cursor-pointer"
           >
             Dismiss
           </button>
@@ -622,6 +637,9 @@ export function PageSelector() {
 
         {/* Resize handle */}
         <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize preview and page grid"
           className="w-1 flex-shrink-0 bg-bdr/40 hover:bg-acc/50 active:bg-acc/70 cursor-col-resize transition-colors"
           onMouseDown={handleDividerMouseDown}
         />
@@ -650,8 +668,16 @@ export function PageSelector() {
 
           <div
             ref={scrollContainerRef}
+            role="listbox"
+            tabIndex={0}
+            aria-label="PDF pages"
+            aria-multiselectable="true"
+            aria-activedescendant={
+              pages.length > 0 ? `page-option-${webviewPage}` : undefined
+            }
             data-tour="page-grid"
             className="flex-1 overflow-y-auto relative"
+            onKeyDown={handleGridKeyDown}
             onMouseMove={handleGridMouseMove}
             onMouseUp={handleGridMouseUp}
             onMouseLeave={handleGridMouseUp}
@@ -672,14 +698,11 @@ export function PageSelector() {
                   onMouseDown={handleMouseDown}
                   onMouseEnter={handleMouseEnter}
                   onContextMenu={(e, pos) => {
-                    if (saving) return;
-                    setContextMenu({
-                      pageId: pages[pos].pageId,
-                      x: e.clientX,
-                      y: e.clientY,
-                    });
+                    const page = pages[pos];
+                    if (page)
+                      openContextMenu(page.pageId, e.clientX, e.clientY);
                   }}
-                  nodeRef={getNodeRef(position)}
+                  nodeRef={setNodeRef}
                 />
               ))}
             </div>
@@ -713,7 +736,7 @@ export function PageSelector() {
               onDelete={() => {
                 if (!saving) deletePage(contextMenu.pageId);
               }}
-              onClose={() => setContextMenu(null)}
+              onClose={closeContextMenu}
             />
           )}
 
