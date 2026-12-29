@@ -20,7 +20,8 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "pnpm run typecheck:node && pnpm run typecheck:web",
     "test": "vitest run",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "bench:pdf": "node scripts/bench-large-pdf.mjs"
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",
