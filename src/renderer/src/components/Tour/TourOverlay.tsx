@@ -94,15 +94,29 @@ export function TourOverlay() {
 
   const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const [loadingDemo, setLoadingDemo] = useState(false);
   const titleId = useId();
   const descId = useId();
 
-  // Move focus to the card for each step, but never steal it from a field the
-  // user is typing in (e.g. naming a group mid-tour). Restore it on close.
+  // Remember the element focused before the tour opened; restore it on close.
   useEffect(() => {
     if (!tourActive) return;
-    const previous = document.activeElement;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    return () => {
+      const previous = previousFocusRef.current;
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      previousFocusRef.current = null;
+    };
+  }, [tourActive]);
+
+  // Move focus to the card for each step, but never steal it from a field the
+  // user is typing in (e.g. naming a group mid-tour).
+  useEffect(() => {
+    if (!tourActive) return;
     if (
       cardRef.current &&
       !cardRef.current.contains(document.activeElement) &&
@@ -110,11 +124,6 @@ export function TourOverlay() {
     ) {
       cardRef.current.focus({ preventScroll: true });
     }
-    return () => {
-      if (previous instanceof HTMLElement && previous.isConnected) {
-        previous.focus({ preventScroll: true });
-      }
-    };
   }, [tourActive, stepIndex]);
 
   const measureTarget = useCallback(() => {

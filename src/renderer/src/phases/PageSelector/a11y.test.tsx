@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -107,6 +108,28 @@ describe("PageSelector grid accessibility", () => {
     );
   });
 
+  it("cancels a pending click preview timer when arrowing immediately", () => {
+    vi.useFakeTimers();
+    try {
+      render(<PageSelector />);
+      const listbox = screen.getByRole("listbox", { name: "PDF pages" });
+      const options = screen.getAllByRole("option");
+
+      fireEvent.mouseDown(options[1], { button: 0 });
+      fireEvent.keyDown(listbox, { key: "ArrowRight" });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+
+      expect(listbox.getAttribute("aria-activedescendant")).toBe(
+        "page-option-2",
+      );
+      expect(usePdfStore.getState().selectedPageIndices).toEqual(new Set([2]));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("moves with arrow keys and opens the page menu from the keyboard", async () => {
     render(<PageSelector />);
     const listbox = screen.getByRole("listbox", { name: "PDF pages" });
@@ -165,12 +188,33 @@ describe("GroupPanel accessibility", () => {
     expect(screen.queryByRole("menu", { name: "Move to group" })).toBeNull();
   });
 
-  it("closes the move menu on Escape", async () => {
+  it("focuses the first menu item, navigates with arrows, and restores trigger focus on Escape", async () => {
     const user = userEvent.setup();
+    const secondMeta = { id: "m2", name: "Second Set", color: "#f59e0b" };
+    usePdfStore.setState({ groups: [group], metaGroups: [meta, secondMeta] });
     render(<GroupPanel />);
-    await user.click(screen.getByRole("button", { name: "Move to group" }));
+    const trigger = screen.getByRole("button", { name: "Move to group" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    const menu = screen.getByRole("menu", { name: "Move to group" });
+    const first = screen.getByRole("menuitem", { name: /output set/i });
+    const second = screen.getByRole("menuitem", { name: /second set/i });
+    expect(document.activeElement).toBe(first);
+
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(menu, { key: "Home" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(menu, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(menu, { key: "End" });
+    expect(document.activeElement).toBe(second);
+
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByRole("menu", { name: "Move to group" })).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole("menu", { name: "Move to group" })).toBeNull(),
+    );
+    expect(document.activeElement).toBe(trigger);
   });
 
   it("renames with F2 and cancels with Escape", async () => {
@@ -192,6 +236,30 @@ describe("GroupPanel accessibility", () => {
       ).toBeNull(),
     );
     expect(usePdfStore.getState().groups[0].name).toBe("Group A");
+  });
+
+  it("focuses the first checkbox and restores trigger focus on Escape", async () => {
+    const user = userEvent.setup();
+    usePdfStore.setState({ groups: [group], metaGroups: [meta] });
+    render(<GroupPanel />);
+    const trigger = screen.getByRole("button", {
+      name: "Add or remove output files",
+    });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    expect(
+      screen.getByRole("dialog", { name: "Output files in this group" }),
+    ).toBeTruthy();
+    const checkbox = screen.getByRole("checkbox", { name: /Group A/i });
+    expect(document.activeElement).toBe(checkbox);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Output files in this group" }),
+      ).toBeNull(),
+    );
+    expect(document.activeElement).toBe(trigger);
   });
 
   it("opens the meta-group checklist dialog and applies membership changes", async () => {

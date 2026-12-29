@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useShallow } from "zustand/shallow";
 import { usePdfStore } from "../../store/usePdfStore";
@@ -212,19 +212,27 @@ function MetaGroupSection({
   const [showChecklist, setShowChecklist] = useState(false);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const checklistRef = useRef<HTMLDivElement>(null);
+  const checklistTriggerRef = useRef<HTMLButtonElement>(null);
+  const closeChecklist = useCallback(() => {
+    setShowChecklist(false);
+    checklistTriggerRef.current?.focus({ preventScroll: true });
+  }, []);
   useClickOutside(checklistRef, () => setShowChecklist(false), showChecklist);
   useEffect(() => {
     if (!showChecklist) return;
+    checklistRef.current
+      ?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+      ?.focus();
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      setShowChecklist(false);
+      closeChecklist();
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () =>
       window.removeEventListener("keydown", onKey, { capture: true });
-  }, [showChecklist]);
+  }, [showChecklist, closeChecklist]);
 
   const rename = useInlineRename(metaGroup.name, (name) =>
     onUpdateMetaGroup({ name }),
@@ -255,7 +263,7 @@ function MetaGroupSection({
     for (const c of ungrouped) {
       if (pendingIds.has(c.id)) onAssignToMetaGroup(c.id, metaGroup.id); // added
     }
-    setShowChecklist(false);
+    closeChecklist();
   };
 
   return (
@@ -302,10 +310,9 @@ function MetaGroupSection({
         {/* Add / remove output files in this group (multi-select) */}
         <div className="relative flex-shrink-0" ref={checklistRef}>
           <button
+            ref={checklistTriggerRef}
             type="button"
-            onClick={() =>
-              showChecklist ? setShowChecklist(false) : openChecklist()
-            }
+            onClick={() => (showChecklist ? closeChecklist() : openChecklist())}
             disabled={candidates.length === 0}
             aria-label="Add or remove output files"
             aria-haspopup="dialog"
@@ -354,7 +361,7 @@ function MetaGroupSection({
               <div className="px-2 pt-1.5 mt-0.5 border-t border-bdr flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowChecklist(false)}
+                  onClick={closeChecklist}
                   className="px-2 py-1 text-[11px] text-ink-4 hover:text-ink-2 transition-colors"
                 >
                   Cancel
@@ -436,6 +443,12 @@ function GroupCard({
 }: GroupCardProps) {
   const [showMetaGroupPicker, setShowMetaGroupPicker] = useState(false);
   const metaPickerRef = useRef<HTMLDivElement>(null);
+  const metaPickerTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeMetaPicker = useCallback(() => {
+    setShowMetaGroupPicker(false);
+    metaPickerTriggerRef.current?.focus({ preventScroll: true });
+  }, []);
   useClickOutside(
     metaPickerRef,
     () => setShowMetaGroupPicker(false),
@@ -443,16 +456,39 @@ function GroupCard({
   );
   useEffect(() => {
     if (!showMetaGroupPicker) return;
+    menuRef.current
+      ?.querySelector<HTMLButtonElement>(
+        'button[role="menuitem"]:not(:disabled)',
+      )
+      ?.focus();
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      setShowMetaGroupPicker(false);
+      closeMetaPicker();
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () =>
       window.removeEventListener("keydown", onKey, { capture: true });
-  }, [showMetaGroupPicker]);
+  }, [showMetaGroupPicker, closeMetaPicker]);
+
+  const onMenuKeyDown = (e: React.KeyboardEvent): void => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const items = [
+      ...(menuRef.current?.querySelectorAll<HTMLButtonElement>(
+        'button[role="menuitem"]:not(:disabled)',
+      ) ?? []),
+    ];
+    if (items.length === 0) return;
+    e.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    let next = 0;
+    if (e.key === "ArrowDown") next = (current + 1) % items.length;
+    else if (e.key === "ArrowUp")
+      next = current <= 0 ? items.length - 1 : current - 1;
+    else if (e.key === "End") next = items.length - 1;
+    items[next].focus();
+  };
 
   const rename = useInlineRename(group.name, onUpdateName);
 
@@ -513,10 +549,12 @@ function GroupCard({
           /* Move to group dropdown */
           <div className="relative flex-shrink-0" ref={metaPickerRef}>
             <button
+              ref={metaPickerTriggerRef}
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setShowMetaGroupPicker((v) => !v);
+                if (showMetaGroupPicker) closeMetaPicker();
+                else setShowMetaGroupPicker(true);
               }}
               aria-label="Move to group"
               aria-haspopup="menu"
@@ -528,8 +566,10 @@ function GroupCard({
             </button>
             {showMetaGroupPicker && (
               <div
+                ref={menuRef}
                 role="menu"
                 aria-label="Move to group"
+                onKeyDown={onMenuKeyDown}
                 className="absolute right-0 bottom-6 z-50 bg-surf-2 border border-bdr-hi rounded-lg shadow-xl min-w-36 py-1"
               >
                 <div className="px-2 py-1 text-ink-4 text-[10px] uppercase tracking-wide">
@@ -543,7 +583,7 @@ function GroupCard({
                     onClick={(e) => {
                       e.stopPropagation();
                       onAssignToMetaGroup(mg.id);
-                      setShowMetaGroupPicker(false);
+                      closeMetaPicker();
                     }}
                     className="w-full text-left px-3 py-1.5 text-xs text-ink-2 hover:bg-surf-1 flex items-center gap-2 transition-colors"
                   >

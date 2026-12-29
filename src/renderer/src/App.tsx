@@ -209,7 +209,6 @@ export function App() {
               className="h-8 flex items-center gap-1.5 px-2.5 rounded-md text-ink-3 hover:text-ink-1 hover:bg-surf-1 border border-transparent hover:border-bdr transition-all duration-150 cursor-pointer text-xs font-medium"
               title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
               aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-              aria-pressed={theme === "light"}
             >
               {theme === "dark" ? (
                 <Sun size={16} strokeWidth={2} />

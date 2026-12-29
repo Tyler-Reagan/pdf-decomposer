@@ -442,6 +442,10 @@ export function PageSelector() {
         setSelectedPageIndices(new Set([next]));
         lastClickIndexRef.current = next;
       }
+      if (webviewNavTimer.current) {
+        clearTimeout(webviewNavTimer.current);
+        webviewNavTimer.current = null;
+      }
       setWebviewPage(next);
       nodeRefs.current.get(next)?.scrollIntoView({ block: "nearest" });
     };
