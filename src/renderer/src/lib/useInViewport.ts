@@ -11,7 +11,9 @@ export function useInViewport(
 ): boolean {
   const [inView, setInView] = useState(false);
   const optionsRef = useRef(options);
-  optionsRef.current = options;
+  useEffect(() => {
+    optionsRef.current = options;
+  });
 
   useEffect(() => {
     const el = ref.current;

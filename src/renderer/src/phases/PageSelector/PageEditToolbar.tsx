@@ -33,11 +33,16 @@ export function PageEditToolbar({
   onSaveClick,
 }: PageEditToolbarProps) {
   return (
-    <div className="px-2.5 py-1.5 border-b border-bdr flex-shrink-0 flex items-center gap-1 bg-surf-3/40">
+    <div
+      role="toolbar"
+      aria-label="Page editing"
+      className="px-2.5 py-1.5 border-b border-bdr flex-shrink-0 flex items-center gap-1 bg-surf-3/40"
+    >
       <button
         disabled={saving || !hasSelection}
         onClick={() => onRotateSelection("ccw")}
         title="Rotate selection left"
+        aria-label="Rotate selection left"
         className="w-7 h-7 rounded-md hover:bg-ctrl disabled:opacity-30 flex items-center justify-center text-ink-2 cursor-pointer disabled:cursor-not-allowed"
       >
         <RotateCcw size={13} strokeWidth={2} />
@@ -46,6 +51,7 @@ export function PageEditToolbar({
         disabled={saving || !hasSelection}
         onClick={() => onRotateSelection("cw")}
         title="Rotate selection right"
+        aria-label="Rotate selection right"
         className="w-7 h-7 rounded-md hover:bg-ctrl disabled:opacity-30 flex items-center justify-center text-ink-2 cursor-pointer disabled:cursor-not-allowed"
       >
         <RotateCw size={13} strokeWidth={2} />
@@ -54,7 +60,8 @@ export function PageEditToolbar({
         disabled={saving || !hasSelection || !canDeleteSelection}
         onClick={onDeleteSelection}
         title="Delete selection"
-        className="w-7 h-7 rounded-md hover:bg-ctrl disabled:opacity-30 flex items-center justify-center text-red-500 cursor-pointer disabled:cursor-not-allowed"
+        aria-label="Delete selection"
+        className="w-7 h-7 rounded-md hover:bg-ctrl disabled:opacity-30 flex items-center justify-center text-danger cursor-pointer disabled:cursor-not-allowed"
       >
         <Trash2 size={13} strokeWidth={2} />
       </button>

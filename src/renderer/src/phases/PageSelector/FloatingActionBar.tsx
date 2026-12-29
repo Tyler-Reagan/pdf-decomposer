@@ -43,6 +43,11 @@ export function FloatingActionBar({
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const renameInputRef = useRef<HTMLInputElement>(null);
+  const [prevVisible, setPrevVisible] = useState(visible);
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (!visible) setRenamingGroupId(null);
+  }
 
   const selected = useMemo(
     () => [...selectedPageIndices],
@@ -97,10 +102,6 @@ export function FloatingActionBar({
       return () => clearTimeout(t);
     }
   }, [renamingGroupId]);
-
-  useEffect(() => {
-    if (!visible) setRenamingGroupId(null);
-  }, [visible]);
 
   useEffect(() => {
     if (!visible) return;
@@ -175,6 +176,7 @@ export function FloatingActionBar({
                   onClick={cancelRename}
                   className="text-ink-4 hover:text-ink-2 transition-colors"
                   title="Cancel (Esc)"
+                  aria-label="Cancel rename"
                 >
                   <X size={13} strokeWidth={2} />
                 </button>
@@ -191,6 +193,7 @@ export function FloatingActionBar({
                     if (e.key === "Escape") cancelRename();
                   }}
                   placeholder="Output file name…"
+                  aria-label="Output file name"
                   className="w-full bg-ctrl text-ink-1 text-sm rounded-lg px-3 py-1.5 outline-none focus:ring-1 focus:ring-acc placeholder:text-ink-4"
                 />
               </div>
@@ -202,7 +205,7 @@ export function FloatingActionBar({
                 <button
                   onClick={confirmRename}
                   disabled={disabled}
-                  className="text-acc hover:text-acc-hi disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-medium transition-colors"
+                  className="text-acc-fg hover:text-acc-fg disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-medium transition-colors"
                 >
                   Save
                 </button>
@@ -220,6 +223,7 @@ export function FloatingActionBar({
                   onClick={clearSelection}
                   className="text-ink-4 hover:text-ink-2 transition-colors"
                   title="Dismiss (Esc)"
+                  aria-label="Dismiss selection"
                 >
                   <X size={13} strokeWidth={2} />
                 </button>
@@ -232,6 +236,7 @@ export function FloatingActionBar({
                       key={group.id}
                       onClick={() => handleAssignToGroup(group.id)}
                       disabled={disabled}
+                      aria-label={`Assign selected pages to ${group.name}`}
                       className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-ctrl disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-left w-full group/row"
                     >
                       <span
@@ -256,7 +261,7 @@ export function FloatingActionBar({
                   onClick={handleCreateGroup}
                   disabled={disabled}
                   title="Create new output file (↵)"
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-acc/15 hover:bg-acc/25 border border-acc/25 hover:border-acc/45 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-[11px] font-medium text-acc flex-1"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-acc/15 hover:bg-acc/25 border border-acc/25 hover:border-acc/45 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-[11px] font-medium text-acc-fg flex-1"
                 >
                   <Plus size={10} strokeWidth={2.5} />
                   New Output File

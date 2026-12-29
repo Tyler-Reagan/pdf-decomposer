@@ -23,8 +23,13 @@ export function Processing() {
         transition={{ duration: 0.3 }}
         className="w-full max-w-md text-center"
       >
-        <div className="flex justify-center mb-8">
+        <div
+          className="flex justify-center mb-8"
+          role="status"
+          aria-label="Splitting PDF"
+        >
           <motion.div
+            aria-hidden="true"
             className="w-16 h-16 border-4 border-bdr border-t-acc rounded-full"
             animate={{ rotate: 360 }}
             transition={{ duration: 0.7, repeat: Infinity, ease: "linear" }}
@@ -107,7 +112,7 @@ export function Complete() {
                 transition={{ duration: 0.2, ease: [0, 0, 0.2, 1] }}
                 className="flex items-center gap-3 bg-surf-1/60 border border-bdr rounded-lg px-4 py-3"
               >
-                <File size={16} strokeWidth={2} color="#10b981" />
+                <File size={16} strokeWidth={2} className="text-success" />
                 <span className="text-ink-1 text-sm font-mono flex-1 truncate">
                   {name}
                 </span>
@@ -171,13 +176,16 @@ export function ErrorScreen() {
         animate={{ opacity: 1, scale: 1 }}
         className="w-full max-w-md text-center"
       >
-        <div className="w-20 h-20 rounded-full bg-red-500/20 border border-red-500/40 flex items-center justify-center mx-auto mb-6">
-          <X size={36} strokeWidth={2} color="#ef4444" />
+        <div className="w-20 h-20 rounded-full bg-danger-solid/20 border border-danger-solid/40 flex items-center justify-center mx-auto mb-6">
+          <X size={36} strokeWidth={2} className="text-danger" />
         </div>
         <h2 className="text-ink-1 text-2xl font-semibold mb-3">
           Something went wrong
         </h2>
-        <p className="text-ink-2 mb-8 text-sm font-mono bg-surf-1 rounded-lg px-4 py-3 text-left break-all select-text cursor-text">
+        <p
+          role="alert"
+          className="text-ink-2 mb-8 text-sm font-mono bg-surf-1 rounded-lg px-4 py-3 text-left break-all select-text cursor-text"
+        >
           {errorMessage}
         </p>
         {outputFilePaths.length > 0 && (
@@ -216,9 +224,9 @@ export function ErrorScreen() {
 
 function CheckmarkCircle() {
   return (
-    <div className="flex justify-center mb-6">
+    <div className="flex justify-center mb-6" aria-hidden="true">
       <motion.div
-        className="w-24 h-24 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center"
+        className="w-24 h-24 rounded-full bg-success/20 border border-success/40 flex items-center justify-center"
         initial={{ scale: 0 }}
         animate={{ scale: 1 }}
         transition={{ type: "spring", stiffness: 200, damping: 15, delay: 0.1 }}
@@ -233,7 +241,7 @@ function CheckmarkCircle() {
         >
           <motion.path
             d="M10 24L20 34L38 14"
-            stroke="#10b981"
+            stroke="var(--success)"
             strokeWidth="4"
             strokeLinecap="round"
             strokeLinejoin="round"

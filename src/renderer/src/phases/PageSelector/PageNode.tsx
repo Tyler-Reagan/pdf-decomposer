@@ -27,7 +27,7 @@ interface PageNodeProps {
   onMouseDown: (e: React.MouseEvent, position: number) => void;
   onMouseEnter: (e: React.MouseEvent, position: number) => void;
   onContextMenu: (e: React.MouseEvent, position: number) => void;
-  nodeRef: (el: HTMLDivElement | null) => void;
+  nodeRef: (position: number, el: HTMLDivElement | null) => void;
 }
 
 export const PageNode = memo(function PageNode({
@@ -53,9 +53,9 @@ export const PageNode = memo(function PageNode({
   const setRefs = useCallback(
     (el: HTMLDivElement | null) => {
       cardRef.current = el;
-      nodeRef(el);
+      nodeRef(position, el);
     },
-    [nodeRef],
+    [nodeRef, position],
   );
 
   // Prefetch slightly before the card scrolls in; flag visibility so the
@@ -136,6 +136,10 @@ export const PageNode = memo(function PageNode({
   return (
     <div
       ref={setRefs}
+      id={`page-option-${position}`}
+      role="option"
+      aria-selected={isSelected}
+      aria-label={`Page ${position + 1}${group ? `, ${group.name}` : ""}`}
       data-page-index={position}
       onMouseDown={(e) => onMouseDown(e, position)}
       onMouseEnter={(e) => onMouseEnter(e, position)}
@@ -147,6 +151,7 @@ export const PageNode = memo(function PageNode({
       style={{ aspectRatio: "3 / 4", userSelect: "none" }}
     >
       <motion.div
+        aria-hidden="true"
         className="relative rounded-md overflow-hidden bg-surf-1 flex flex-col h-full"
         style={{
           border: `${borderWidth}px solid ${borderColor}`,

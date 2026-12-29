@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, useId } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useShallow } from "zustand/shallow";
@@ -94,7 +94,37 @@ export function TourOverlay() {
 
   const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const [loadingDemo, setLoadingDemo] = useState(false);
+  const titleId = useId();
+  const descId = useId();
+
+  // Remember the element focused before the tour opened; restore it on close.
+  useEffect(() => {
+    if (!tourActive) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    return () => {
+      const previous = previousFocusRef.current;
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      previousFocusRef.current = null;
+    };
+  }, [tourActive]);
+
+  // Move focus to the card for each step, but never steal it from a field the
+  // user is typing in (e.g. naming a group mid-tour).
+  useEffect(() => {
+    if (!tourActive) return;
+    if (
+      cardRef.current &&
+      !cardRef.current.contains(document.activeElement) &&
+      !isTypingTarget(document.activeElement)
+    ) {
+      cardRef.current.focus({ preventScroll: true });
+    }
+  }, [tourActive, stepIndex]);
 
   const measureTarget = useCallback(() => {
     if (!currentStep) return;
@@ -107,9 +137,15 @@ export function TourOverlay() {
 
   useEffect(() => {
     if (!tourActive) return;
-    measureTarget();
-    const id = setInterval(measureTarget, 200);
-    return () => clearInterval(id);
+    let id: ReturnType<typeof setInterval> | undefined;
+    const raf = requestAnimationFrame(() => {
+      measureTarget();
+      id = setInterval(measureTarget, 200);
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      if (id) clearInterval(id);
+    };
   }, [tourActive, measureTarget]);
 
   useEffect(() => {
@@ -148,11 +184,13 @@ export function TourOverlay() {
 
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         const active = document.activeElement;
-        const appHasFocus =
-          active !== null &&
-          active !== document.body &&
-          active !== document.documentElement;
-        if (!appHasFocus) {
+        const cardHasFocus =
+          active instanceof Node && cardRef.current?.contains(active);
+        const noAppFocus =
+          active === null ||
+          active === document.body ||
+          active === document.documentElement;
+        if (cardHasFocus || noAppFocus) {
           e.stopImmediatePropagation();
           if (e.key === "ArrowRight" && !blocked) next();
           else prev();
@@ -245,6 +283,11 @@ export function TourOverlay() {
           {/* Tooltip */}
           <div
             ref={cardRef}
+            role="dialog"
+            tabIndex={-1}
+            aria-modal="false"
+            aria-labelledby={titleId}
+            aria-describedby={descId}
             className="fixed z-[9002] pointer-events-auto"
             style={{
               top: pos.top,
@@ -264,15 +307,23 @@ export function TourOverlay() {
                 {/* Header */}
                 <div className="flex items-center justify-between px-4 pt-3 pb-1">
                   <div className="flex gap-1 items-center">
-                    {Array.from({ length: totalSteps }, (_, i) => (
-                      <div
-                        key={i}
-                        className={`h-1 rounded-full transition-all duration-200 ${
-                          i === stepIndex ? "w-4 bg-acc" : "w-1.5 bg-ctrl"
-                        }`}
-                      />
-                    ))}
-                    <span className="text-ink-4 text-[10px] ml-2 tabular-nums">
+                    <div className="flex gap-1 items-center" aria-hidden="true">
+                      {Array.from({ length: totalSteps }, (_, i) => (
+                        <div
+                          key={i}
+                          className={`h-1 rounded-full transition-all duration-200 ${
+                            i === stepIndex ? "w-4 bg-acc" : "w-1.5 bg-ctrl"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="sr-only">
+                      Step {stepIndex + 1} of {totalSteps}
+                    </span>
+                    <span
+                      className="text-ink-4 text-[10px] ml-2 tabular-nums"
+                      aria-hidden="true"
+                    >
                       {stepIndex + 1}/{totalSteps}
                     </span>
                   </div>
@@ -297,17 +348,20 @@ export function TourOverlay() {
 
                 {/* Content */}
                 <div className="px-4 pt-1 pb-3">
-                  <h3 className="text-ink-1 font-semibold text-sm mb-1.5">
+                  <h3
+                    id={titleId}
+                    className="text-ink-1 font-semibold text-sm mb-1.5"
+                  >
                     {currentStep.title}
                   </h3>
-                  <p className="text-ink-3 text-xs leading-relaxed">
+                  <p id={descId} className="text-ink-3 text-xs leading-relaxed">
                     {currentStep.description}
                   </p>
 
                   {currentStep.hint && !blocked && (
                     <div className="mt-3 flex gap-2 items-start bg-acc/10 border border-acc/20 rounded-lg px-3 py-2">
                       <svg
-                        className="flex-shrink-0 mt-0.5 text-acc"
+                        className="flex-shrink-0 mt-0.5 text-acc-fg"
                         width="11"
                         height="11"
                         viewBox="0 0 24 24"
@@ -317,7 +371,7 @@ export function TourOverlay() {
                       >
                         <polyline points="9 18 15 12 9 6" />
                       </svg>
-                      <p className="text-acc text-[11px] leading-snug">
+                      <p className="text-acc-fg text-[11px] leading-snug">
                         {currentStep.hint}
                       </p>
                     </div>
@@ -340,6 +394,7 @@ export function TourOverlay() {
                         {loadingDemo ? (
                           <>
                             <motion.span
+                              aria-hidden="true"
                               className="inline-block w-3 h-3 border-2 border-bdr-hi border-t-acc rounded-full"
                               animate={{ rotate: 360 }}
                               transition={{
@@ -394,7 +449,7 @@ export function TourOverlay() {
                   <button
                     onClick={blocked ? undefined : next}
                     disabled={blocked}
-                    className="px-3 py-1.5 rounded-lg bg-acc hover:bg-acc-hi disabled:bg-ctrl disabled:text-ink-3 disabled:cursor-not-allowed text-white text-xs font-medium transition-colors cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-acc hover:bg-acc-hover disabled:bg-ctrl disabled:text-ink-3 disabled:cursor-not-allowed text-white text-xs font-medium transition-colors cursor-pointer"
                   >
                     {isLast ? "Done" : "Next →"}
                   </button>

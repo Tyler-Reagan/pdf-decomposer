@@ -2,7 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
-  useRef,
+  useState,
   type ReactNode,
 } from "react";
 import * as pdfjs from "pdfjs-dist";
@@ -338,17 +338,16 @@ export function PdfRenderProvider({
   reloadToken?: number;
   children: ReactNode;
 }) {
-  const ref = useRef<ReturnType<typeof createStore> | null>(null);
-  if (ref.current === null) ref.current = createStore();
+  const [owner] = useState(() => createStore());
 
   useEffect(() => {
     if (!filePath) return;
-    ref.current!.init(filePath);
-    return () => ref.current!.dispose();
-  }, [filePath, reloadToken]);
+    owner.init(filePath);
+    return () => owner.dispose();
+  }, [owner, filePath, reloadToken]);
 
   return (
-    <PdfRenderContext.Provider value={ref.current.store}>
+    <PdfRenderContext.Provider value={owner.store}>
       {children}
     </PdfRenderContext.Provider>
   );

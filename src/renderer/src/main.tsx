@@ -20,7 +20,7 @@ class ErrorBoundary extends React.Component<
     if (this.state.hasError) {
       return (
         <div className="h-screen flex flex-col items-center justify-center bg-surf-2 text-ink-1 gap-4 p-8">
-          <p className="text-red-400 font-medium">Something went wrong</p>
+          <p className="text-danger font-medium">Something went wrong</p>
           <p className="text-ink-3 text-sm text-center max-w-md">
             {this.state.message}
           </p>

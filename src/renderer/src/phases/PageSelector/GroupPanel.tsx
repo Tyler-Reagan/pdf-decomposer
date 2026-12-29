@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useShallow } from "zustand/shallow";
 import { usePdfStore } from "../../store/usePdfStore";
@@ -147,7 +147,7 @@ export function GroupPanel() {
 
       {/* Warnings */}
       {unassignedCount > 0 && groups.length > 0 && (
-        <div className="mx-3 mb-2 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center gap-2">
+        <div className="mx-3 mb-2 px-3 py-2 rounded-lg bg-warn/10 border border-warn/30 flex items-center gap-2">
           <AlertTriangle size={16} strokeWidth={2} color="var(--warn-icon)" />
           <span className="text-warn text-xs">
             {unassignedCount} page{unassignedCount !== 1 ? "s" : ""} unassigned
@@ -212,7 +212,27 @@ function MetaGroupSection({
   const [showChecklist, setShowChecklist] = useState(false);
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const checklistRef = useRef<HTMLDivElement>(null);
+  const checklistTriggerRef = useRef<HTMLButtonElement>(null);
+  const closeChecklist = useCallback(() => {
+    setShowChecklist(false);
+    checklistTriggerRef.current?.focus({ preventScroll: true });
+  }, []);
   useClickOutside(checklistRef, () => setShowChecklist(false), showChecklist);
+  useEffect(() => {
+    if (!showChecklist) return;
+    checklistRef.current
+      ?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+      ?.focus();
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closeChecklist();
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", onKey, { capture: true });
+  }, [showChecklist, closeChecklist]);
 
   const rename = useInlineRename(metaGroup.name, (name) =>
     onUpdateMetaGroup({ name }),
@@ -243,7 +263,7 @@ function MetaGroupSection({
     for (const c of ungrouped) {
       if (pendingIds.has(c.id)) onAssignToMetaGroup(c.id, metaGroup.id); // added
     }
-    setShowChecklist(false);
+    closeChecklist();
   };
 
   return (
@@ -260,20 +280,28 @@ function MetaGroupSection({
         <ColorPicker
           color={metaGroup.color}
           onChange={(c) => onUpdateMetaGroup({ color: c })}
-          swatchClassName="w-5 h-5 rounded-full border-2 border-bdr focus:outline-none cursor-pointer hover:scale-110 transition-transform duration-150"
+          swatchClassName="w-5 h-5 rounded-full border-2 border-bdr cursor-pointer hover:scale-110 transition-transform duration-150"
         />
 
         {/* Editable name */}
         {rename.isEditing ? (
           <input
             {...rename.inputProps}
+            aria-label={`Rename group ${metaGroup.name}`}
             className="flex-1 bg-ctrl text-ink-1 text-sm rounded px-2 py-0.5 outline-none focus:ring-1 focus:ring-acc min-w-0"
           />
         ) : (
           <button
+            type="button"
             className="flex-1 text-left text-ink-1 text-sm font-semibold truncate hover:text-ink-1 transition-colors min-w-0"
             onDoubleClick={rename.start}
-            title="Double-click to rename"
+            onKeyDown={(e) => {
+              if (e.key === "F2") {
+                e.preventDefault();
+                rename.start();
+              }
+            }}
+            title="Double-click or press F2 to rename"
           >
             {metaGroup.name}
           </button>
@@ -282,10 +310,13 @@ function MetaGroupSection({
         {/* Add / remove output files in this group (multi-select) */}
         <div className="relative flex-shrink-0" ref={checklistRef}>
           <button
-            onClick={() =>
-              showChecklist ? setShowChecklist(false) : openChecklist()
-            }
+            ref={checklistTriggerRef}
+            type="button"
+            onClick={() => (showChecklist ? closeChecklist() : openChecklist())}
             disabled={candidates.length === 0}
+            aria-label="Add or remove output files"
+            aria-haspopup="dialog"
+            aria-expanded={showChecklist}
             className="text-ink-4 hover:text-ink-2 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
             title={
               candidates.length === 0
@@ -296,7 +327,11 @@ function MetaGroupSection({
             <Plus size={14} strokeWidth={2} />
           </button>
           {showChecklist && candidates.length > 0 && (
-            <div className="absolute right-0 top-6 z-50 w-56 bg-surf-2 border border-bdr-hi rounded-lg shadow-xl py-1">
+            <div
+              role="dialog"
+              aria-label="Output files in this group"
+              className="absolute right-0 top-6 z-50 w-56 bg-surf-2 border border-bdr-hi rounded-lg shadow-xl py-1"
+            >
               <div className="px-3 py-1.5 text-ink-4 text-[10px] uppercase tracking-wide">
                 Output files in this group
               </div>
@@ -325,14 +360,16 @@ function MetaGroupSection({
               </div>
               <div className="px-2 pt-1.5 mt-0.5 border-t border-bdr flex items-center justify-end gap-2">
                 <button
-                  onClick={() => setShowChecklist(false)}
+                  type="button"
+                  onClick={closeChecklist}
                   className="px-2 py-1 text-[11px] text-ink-4 hover:text-ink-2 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
+                  type="button"
                   onClick={applyChecklist}
-                  className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-acc/15 hover:bg-acc/25 border border-acc/25 hover:border-acc/45 text-acc transition-colors"
+                  className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-acc/15 hover:bg-acc/25 border border-acc/25 hover:border-acc/45 text-acc-fg transition-colors"
                 >
                   Apply
                 </button>
@@ -343,8 +380,10 @@ function MetaGroupSection({
 
         {/* Delete group */}
         <button
+          type="button"
           onClick={onRemoveMetaGroup}
-          className="text-ink-4 hover:text-red-400 transition-colors flex-shrink-0"
+          aria-label="Remove group"
+          className="text-ink-4 hover:text-danger transition-colors flex-shrink-0"
           title="Remove group"
         >
           <X size={13} strokeWidth={2} />
@@ -404,11 +443,52 @@ function GroupCard({
 }: GroupCardProps) {
   const [showMetaGroupPicker, setShowMetaGroupPicker] = useState(false);
   const metaPickerRef = useRef<HTMLDivElement>(null);
+  const metaPickerTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeMetaPicker = useCallback(() => {
+    setShowMetaGroupPicker(false);
+    metaPickerTriggerRef.current?.focus({ preventScroll: true });
+  }, []);
   useClickOutside(
     metaPickerRef,
     () => setShowMetaGroupPicker(false),
     showMetaGroupPicker,
   );
+  useEffect(() => {
+    if (!showMetaGroupPicker) return;
+    menuRef.current
+      ?.querySelector<HTMLButtonElement>(
+        'button[role="menuitem"]:not(:disabled)',
+      )
+      ?.focus();
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closeMetaPicker();
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", onKey, { capture: true });
+  }, [showMetaGroupPicker, closeMetaPicker]);
+
+  const onMenuKeyDown = (e: React.KeyboardEvent): void => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const items = [
+      ...(menuRef.current?.querySelectorAll<HTMLButtonElement>(
+        'button[role="menuitem"]:not(:disabled)',
+      ) ?? []),
+    ];
+    if (items.length === 0) return;
+    e.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    let next = 0;
+    if (e.key === "ArrowDown") next = (current + 1) % items.length;
+    else if (e.key === "ArrowUp")
+      next = current <= 0 ? items.length - 1 : current - 1;
+    else if (e.key === "End") next = items.length - 1;
+    items[next].focus();
+  };
 
   const rename = useInlineRename(group.name, onUpdateName);
 
@@ -429,14 +509,22 @@ function GroupCard({
         {rename.isEditing ? (
           <input
             {...rename.inputProps}
+            aria-label={`Rename output file ${group.name}`}
             onClick={(e) => e.stopPropagation()}
             className="flex-1 bg-ctrl text-ink-1 text-sm rounded px-2 py-0.5 outline-none focus:ring-1 focus:ring-acc min-w-0"
           />
         ) : (
           <button
-            className="flex-1 text-left text-ink-1 text-sm font-medium hover:text-acc transition-colors truncate min-w-0"
+            type="button"
+            className="flex-1 text-left text-ink-1 text-sm font-medium hover:text-acc-fg transition-colors truncate min-w-0"
             onDoubleClick={rename.start}
-            title="Double-click to rename"
+            onKeyDown={(e) => {
+              if (e.key === "F2") {
+                e.preventDefault();
+                rename.start();
+              }
+            }}
+            title="Click to select pages · double-click or press F2 to rename"
           >
             {group.name}
           </button>
@@ -446,10 +534,12 @@ function GroupCard({
         {insideMetaGroup ? (
           /* Remove from group */
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               onAssignToMetaGroup(null);
             }}
+            aria-label="Remove from group"
             className="text-ink-4 hover:text-ink-2 transition-colors flex-shrink-0"
             title="Remove from group"
           >
@@ -459,27 +549,41 @@ function GroupCard({
           /* Move to group dropdown */
           <div className="relative flex-shrink-0" ref={metaPickerRef}>
             <button
+              ref={metaPickerTriggerRef}
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setShowMetaGroupPicker((v) => !v);
+                if (showMetaGroupPicker) closeMetaPicker();
+                else setShowMetaGroupPicker(true);
               }}
+              aria-label="Move to group"
+              aria-haspopup="menu"
+              aria-expanded={showMetaGroupPicker}
               className="text-ink-4 hover:text-ink-2 transition-colors"
               title="Move to group"
             >
               <FolderInput size={13} strokeWidth={2} />
             </button>
             {showMetaGroupPicker && (
-              <div className="absolute right-0 bottom-6 z-50 bg-surf-2 border border-bdr-hi rounded-lg shadow-xl min-w-36 py-1">
+              <div
+                ref={menuRef}
+                role="menu"
+                aria-label="Move to group"
+                onKeyDown={onMenuKeyDown}
+                className="absolute right-0 bottom-6 z-50 bg-surf-2 border border-bdr-hi rounded-lg shadow-xl min-w-36 py-1"
+              >
                 <div className="px-2 py-1 text-ink-4 text-[10px] uppercase tracking-wide">
                   Move to group
                 </div>
                 {allMetaGroups.map((mg) => (
                   <button
                     key={mg.id}
+                    type="button"
+                    role="menuitem"
                     onClick={(e) => {
                       e.stopPropagation();
                       onAssignToMetaGroup(mg.id);
-                      setShowMetaGroupPicker(false);
+                      closeMetaPicker();
                     }}
                     className="w-full text-left px-3 py-1.5 text-xs text-ink-2 hover:bg-surf-1 flex items-center gap-2 transition-colors"
                   >
@@ -497,11 +601,13 @@ function GroupCard({
 
         {/* Remove group */}
         <button
+          type="button"
           onClick={(e) => {
             e.stopPropagation();
             onRemove();
           }}
-          className="text-ink-4 hover:text-red-400 transition-colors flex-shrink-0"
+          aria-label="Remove group"
+          className="text-ink-4 hover:text-danger transition-colors flex-shrink-0"
           title="Remove group"
         >
           <X size={14} strokeWidth={2} />

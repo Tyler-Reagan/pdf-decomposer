@@ -275,6 +275,8 @@ export function OutputConfig() {
         <button
           onClick={() => setPhase("selecting")}
           className="text-ink-3 hover:text-ink-2 transition-colors cursor-pointer mr-4"
+          title="Back to pages"
+          aria-label="Back to pages"
         >
           <ChevronLeft size={20} strokeWidth={2} />
         </button>
@@ -308,6 +310,9 @@ export function OutputConfig() {
 
         {/* ── Resize handle ────────────────────────────────────────────── */}
         <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize preview and output settings"
           className="w-1 flex-shrink-0 bg-bdr/40 hover:bg-acc/50 active:bg-acc/70 cursor-col-resize transition-colors"
           onMouseDown={handleDividerMouseDown}
         />
@@ -342,7 +347,7 @@ export function OutputConfig() {
                       {formatBytes(loadedPdf.fileSizeBytes)}
                     </div>
                   </div>
-                  <div className="text-acc font-semibold text-lg flex-shrink-0">
+                  <div className="text-acc-fg font-semibold text-lg flex-shrink-0">
                     → {activeGroups.length}
                   </div>
                 </div>
@@ -419,6 +424,7 @@ export function OutputConfig() {
                             onClick={() =>
                               handleChooseMetaGroupDir(metaGroup.id)
                             }
+                            aria-label={`Choose folder for ${metaGroup.name}`}
                             className="px-3 py-1.5 rounded-lg bg-ctrl hover:bg-ctrl-hi border border-bdr text-ink-2 hover:text-ink-1 text-xs font-medium transition-colors flex-shrink-0 cursor-pointer"
                           >
                             Browse…
@@ -502,6 +508,7 @@ export function OutputConfig() {
                       </div>
                       <button
                         onClick={handleChooseDirForAll}
+                        aria-label="Choose folder for all files"
                         className="px-3 py-1.5 rounded-lg bg-ctrl hover:bg-ctrl-hi border border-bdr text-ink-2 hover:text-ink-1 text-xs font-medium transition-colors flex-shrink-0 cursor-pointer"
                       >
                         Browse…
@@ -545,7 +552,7 @@ export function OutputConfig() {
                 const skipped = loadedPdf.totalPages - allAssigned.size;
                 if (skipped === 0) return null;
                 return (
-                  <div className="flex items-start gap-3 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30">
+                  <div className="flex items-start gap-3 p-4 rounded-xl bg-warn/10 border border-warn/30">
                     <AlertTriangle
                       size={18}
                       strokeWidth={2}
@@ -663,6 +670,7 @@ function GroupOutputCard({
             if (e.key === "Enter") e.currentTarget.blur();
           }}
           aria-invalid={problem ? true : undefined}
+          aria-label={`File name for ${group.name}`}
           className="flex-1 bg-ctrl border border-bdr text-ink-1 text-sm rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-acc focus:border-transparent min-w-0 font-mono"
           placeholder="output-filename"
         />
@@ -697,6 +705,7 @@ function GroupOutputCard({
           </div>
           <button
             onClick={onChooseDir}
+            aria-label={`Choose folder for ${group.name}`}
             className="px-2.5 py-1.5 rounded-lg bg-ctrl hover:bg-ctrl-hi border border-bdr text-ink-3 hover:text-ink-1 text-xs font-medium transition-colors flex-shrink-0 cursor-pointer"
           >
             Browse…
@@ -715,7 +724,7 @@ function GroupOutputCard({
       )}
 
       {problem && (
-        <div role="alert" className="mt-1.5 text-red-500 text-xs">
+        <div role="alert" className="mt-1.5 text-danger text-xs">
           {problem}
         </div>
       )}
